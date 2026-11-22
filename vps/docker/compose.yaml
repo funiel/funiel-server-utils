@@ -34,9 +34,10 @@ services:
       NETWORK_TEST_ON_START: "false"  # would exit if the public UDP check fails
       STREAM_PROFILE_PATH: /profiles
       STREAM_PROFILE_POLICY: RESERVED  # only reserved stream keys + their token may publish
-      FRONTEND_ADMIN_TOKEN: ${BROADCAST_BOX_ADMIN_TOKEN}
+      FRONTEND_PATH: /web  # our player-only page instead of the bundled UI (no /admin, /publish)
     volumes:
       - ./broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
+      - ./broadcast-box/web:/web:ro
     networks:
       - default
       - coolify

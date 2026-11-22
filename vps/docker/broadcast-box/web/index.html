@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Replaces Broadcast Box's bundled frontend (FRONTEND_PATH): every page is just this full-screen
+  player. Plays the stream key from the URL path (live.funiel.com/<key>), or "funiel" on /.
+  Black screen while offline; reconnects on its own when the stream (re)starts.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>live</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    video { width: 100vw; height: 100vh; object-fit: contain; background: #000; display: block; }
+  </style>
+</head>
+<body>
+  <video id="v" autoplay playsinline muted controls></video>
+  <script>
+    const streamKey = decodeURIComponent(location.pathname.slice(1).split('/')[0]) || 'funiel'
+    const video = document.getElementById('v')
+    let pc = null
+    let retryTimer = null
+
+    function retry() {
+      if (pc) { pc.close(); pc = null }
+      clearTimeout(retryTimer)
+      retryTimer = setTimeout(connect, 3000)
+    }
+
+    async function connect() {
+      pc = new RTCPeerConnection()
+      pc.addTransceiver('audio', { direction: 'recvonly' })
+      pc.addTransceiver('video', { direction: 'recvonly' })
+      pc.ontrack = (e) => { video.srcObject = e.streams[0] }
+      pc.oniceconnectionstatechange = () => {
+        if (['failed', 'disconnected', 'closed'].includes(pc?.iceConnectionState)) retry()
+      }
+
+      try {
+        const offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
+        const res = await fetch('/api/whep', {
+          method: 'POST',
+          body: offer.sdp,
+          headers: { Authorization: `Bearer ${streamKey}`, 'Content-Type': 'application/sdp' },
+        })
+        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // usually: stream offline
+        await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
+      } catch {
+        retry()
+      }
+    }
+
+    connect()
+  </script>
+</body>
+</html>

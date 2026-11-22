@@ -19,6 +19,7 @@ echo "==> 1/6 Uploading backup to $HOST:$STAGE"
 remote "rm -rf $STAGE && mkdir -p $STAGE && chmod 700 $STAGE"
 scp -q -r "$BACKUP"/* "$HOST:$STAGE/"
 scp -q "$VPS/docker/compose.yaml" "$HOST:$STAGE/compose.yaml"
+scp -q -r "$VPS/docker/broadcast-box/web" "$HOST:$STAGE/broadcast-box-web"
 
 echo "==> 2/6 Installing Coolify $COOLIFY_VERSION (also installs Docker)"
 remote "curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash -s $COOLIFY_VERSION"
@@ -64,6 +65,7 @@ remote "set -e
   cp $STAGE/compose.yaml ~/docker/compose.yaml
   tar -C ~/docker -xzf $STAGE/env.tgz && chmod 600 ~/docker/.env
   sudo tar -C ~/docker --same-owner -xzf $STAGE/docker-data.tgz
+  mkdir -p ~/docker/broadcast-box && rm -rf ~/docker/broadcast-box/web && cp -r $STAGE/broadcast-box-web ~/docker/broadcast-box/web
   cd ~/docker && sudo docker compose up -d"
 
 echo "==> 6/6 Cleaning up"

@@ -67,7 +67,10 @@ If the Coolify DB is unusable, install Coolify fresh and recreate the apps from
 
 ## Broadcast Box (live.funiel.com)
 
-Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com/<streamkey>`.
+Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com` (plays
+`funiel`; `/<streamkey>` plays another key). The bundled UI is replaced by
+[`docker/broadcast-box/web/index.html`](docker/broadcast-box/web/index.html), a full-screen
+player and nothing else, so there's no `/admin` or `/publish`.
 `STREAM_PROFILE_POLICY=RESERVED`, so only reserved stream keys with their bearer token can publish.
 Reserved key: `funiel`. Profiles (key + token) live in `~/docker/broadcast-box/profiles`
 (backed up, not in git).
@@ -79,8 +82,7 @@ Bearer Token = the profile's token. Show it with:
 ssh funiel@138.2.155.229 'ls ~/docker/broadcast-box/profiles'   # files are <streamkey>_<token>
 ```
 
-Admin UI (`/admin`, create/rotate/remove profiles) logs in with `BROADCAST_BOX_ADMIN_TOKEN` from
-`~/docker/.env`. New key from the CLI:
+New key (to rotate, delete the profile file and create it again):
 
 ```sh
 docker run --rm -v ~/docker/broadcast-box/profiles:/profiles -e STREAM_PROFILE_PATH=/profiles \
