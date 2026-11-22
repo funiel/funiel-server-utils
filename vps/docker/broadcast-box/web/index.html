@@ -1,40 +1,144 @@
 <!doctype html>
 <!--
   Replaces Broadcast Box's bundled frontend (FRONTEND_PATH): every page is just this full-screen
-  player. Plays the stream key from the URL path (live.funiel.com/<key>), or "funiel" on /.
-  Black screen while offline; reconnects on its own when the stream (re)starts.
+  player. The viewer password IS the (secret, non-public) stream key, so nothing can be watched
+  without it. It's read from the URL fragment (live.funiel.com/#<password>, never sent to the
+  server) or asked for once and remembered on the device.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
   <title>live</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-    video { width: 100vw; height: 100vh; object-fit: contain; background: #000; display: block; }
+    :root { color-scheme: dark; font: 15px/1.4 system-ui, -apple-system, sans-serif; }
+    html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+
+    .center { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
+    [hidden] { display: none !important; }
+
+    form { display: flex; gap: 8px; }
+    input, button {
+      font: inherit; color: #eee; background: #1a1a1a; border: 1px solid #333;
+      border-radius: 8px; padding: 10px 14px;
+    }
+    input { width: min(60vw, 260px); }
+    button { cursor: pointer; }
+    button:hover { background: #262626; }
+
+    #status { color: #777; font-size: 14px; }
+    #status button { all: unset; cursor: pointer; text-decoration: underline; margin-top: 8px; display: inline-block; }
+
+    #controls {
+      position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex; gap: 8px; transition: opacity .3s;
+    }
+    #controls.idle { opacity: 0; pointer-events: none; }
+    #controls button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: rgba(20,20,20,.75); }
+    #controls svg { width: 22px; height: 22px; fill: none; stroke: #eee; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    #unmute { width: auto !important; padding: 0 16px !important; border-radius: 22px !important; gap: 8px; grid-auto-flow: column; }
   </style>
 </head>
 <body>
-  <video id="v" autoplay playsinline muted controls></video>
+  <div id="stage"><video id="video" autoplay playsinline muted></video></div>
+
+  <div class="center" id="login" hidden>
+    <form id="loginForm">
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+      <button>Watch</button>
+    </form>
+  </div>
+
+  <div class="center" id="status" hidden>
+    <div>Offline or wrong password<br><button id="changePassword">Change password</button></div>
+  </div>
+
+  <div id="controls" class="idle" hidden>
+    <button id="unmute" title="Unmute">
+      <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>Tap for sound
+    </button>
+    <button id="mute" title="Mute" hidden>
+      <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+    </button>
+    <button id="fullscreen" title="Fullscreen">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
   <script>
-    const streamKey = decodeURIComponent(location.pathname.slice(1).split('/')[0]) || 'funiel'
-    const video = document.getElementById('v')
+    const $ = (id) => document.getElementById(id)
+    const video = $('video')
+    const STORAGE_KEY = 'live-password'
+
+    let password = null
     let pc = null
     let retryTimer = null
+    let idleTimer = null
+
+    function storage(fn) { try { return fn(localStorage) } catch { return null } }
+
+    // ---- password ----
+    function start() {
+      const fromHash = decodeURIComponent(location.hash.slice(1))
+      if (fromHash) {
+        storage((s) => s.setItem(STORAGE_KEY, fromHash))
+        history.replaceState(null, '', location.pathname)  // keep it out of the address bar
+      }
+      password = fromHash || storage((s) => s.getItem(STORAGE_KEY))
+      if (password) connect()
+      else $('login').hidden = false
+    }
+
+    $('loginForm').onsubmit = (e) => {
+      e.preventDefault()
+      const value = $('password').value.trim()
+      if (!value) return
+      password = value
+      storage((s) => s.setItem(STORAGE_KEY, value))
+      $('login').hidden = true
+      connect()
+    }
+
+    $('changePassword').onclick = () => {
+      storage((s) => s.removeItem(STORAGE_KEY))
+      stop()
+      $('status').hidden = true
+      $('password').value = ''
+      $('login').hidden = false
+      $('password').focus()
+    }
+
+    // ---- playback (WHEP) ----
+    function stop() {
+      clearTimeout(retryTimer)
+      if (pc) { pc.close(); pc = null }
+    }
 
     function retry() {
-      if (pc) { pc.close(); pc = null }
-      clearTimeout(retryTimer)
+      stop()
+      $('controls').hidden = true
+      $('status').hidden = false
       retryTimer = setTimeout(connect, 3000)
     }
 
     async function connect() {
+      stop()
       pc = new RTCPeerConnection()
       pc.addTransceiver('audio', { direction: 'recvonly' })
       pc.addTransceiver('video', { direction: 'recvonly' })
       pc.ontrack = (e) => { video.srcObject = e.streams[0] }
       pc.oniceconnectionstatechange = () => {
-        if (['failed', 'disconnected', 'closed'].includes(pc?.iceConnectionState)) retry()
+        const state = pc?.iceConnectionState
+        if (state === 'connected' || state === 'completed') {
+          $('status').hidden = true
+          $('controls').hidden = false
+          wake()
+        } else if (['failed', 'disconnected', 'closed'].includes(state)) {
+          retry()
+        }
       }
 
       try {
@@ -43,16 +147,48 @@
         const res = await fetch('/api/whep', {
           method: 'POST',
           body: offer.sdp,
-          headers: { Authorization: `Bearer ${streamKey}`, 'Content-Type': 'application/sdp' },
+          headers: { Authorization: `Bearer ${password}`, 'Content-Type': 'application/sdp' },
         })
-        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // usually: stream offline
+        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // offline or wrong password
         await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
       } catch {
         retry()
       }
     }
 
-    connect()
+    // ---- controls ----
+    function syncMute() {
+      $('unmute').hidden = !video.muted
+      $('mute').hidden = video.muted
+    }
+
+    $('unmute').onclick = () => { video.muted = false; video.play().catch(() => {}); syncMute(); wake() }
+    $('mute').onclick = () => { video.muted = true; syncMute(); wake() }
+
+    $('fullscreen').onclick = () => {
+      const stage = $('stage')
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+      } else if (stage.requestFullscreen) {
+        stage.requestFullscreen().catch(() => video.webkitEnterFullscreen?.())
+      } else if (stage.webkitRequestFullscreen) {
+        stage.webkitRequestFullscreen()
+      } else {
+        video.webkitEnterFullscreen?.()  // iPhone: only the <video> itself can go fullscreen
+      }
+    }
+
+    // Show controls on any touch/mouse activity, hide them again after a few seconds.
+    // While muted, the unmute pill stays visible so phones always have a way to get sound.
+    function wake() {
+      $('controls').classList.remove('idle')
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => { if (!video.muted) $('controls').classList.add('idle') }, 3000)
+    }
+    for (const ev of ['pointermove', 'pointerdown', 'keydown']) addEventListener(ev, wake, { passive: true })
+
+    syncMute()
+    start()
   </script>
 </body>
 </html>

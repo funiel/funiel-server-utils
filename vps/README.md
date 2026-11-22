@@ -67,26 +67,35 @@ If the Coolify DB is unusable, install Coolify fresh and recreate the apps from
 
 ## Broadcast Box (live.funiel.com)
 
-Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com` (plays
-`funiel`; `/<streamkey>` plays another key). The bundled UI is replaced by
-[`docker/broadcast-box/web/index.html`](docker/broadcast-box/web/index.html), a full-screen
-player and nothing else, so there's no `/admin` or `/publish`.
-`STREAM_PROFILE_POLICY=RESERVED`, so only reserved stream keys with their bearer token can publish.
-Reserved key: `funiel`. Profiles (key + token) live in `~/docker/broadcast-box/profiles`
-(backed up, not in git).
+Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com`.
+The bundled UI is replaced by [`docker/broadcast-box/web/index.html`](docker/broadcast-box/web/index.html):
+a full-screen player with its own mute/fullscreen buttons (phones hide native controls for
+WebRTC video) and nothing else, so there's no `/admin` or `/publish`.
+
+**Viewer password = stream key.** Watching requires the stream key, so the reserved key is a
+secret password, the profile is private (`IsPublic: false`) and `DISABLE_STATUS` hides the
+stream list. The page asks for the password once and remembers it; share
+`https://live.funiel.com/#<password>` to skip the prompt (the fragment never reaches the server).
+A wrong password looks the same as "offline".
+
+Only the reserved key's bearer token can publish (`STREAM_PROFILE_POLICY=RESERVED`). Profiles
+live in `~/docker/broadcast-box/profiles` as `<streamkey>_<token>` files (backed up, not in git).
 
 OBS (30+): Settings → Stream → Service **WHIP**, Server `https://live.funiel.com/api/whip`,
-Bearer Token = the profile's token. Show it with:
+Bearer Token = the part after the last `_` of:
 
 ```sh
-ssh funiel@138.2.155.229 'ls ~/docker/broadcast-box/profiles'   # files are <streamkey>_<token>
+ssh funiel@138.2.155.229 'ls ~/docker/broadcast-box/profiles'
 ```
 
-New key (to rotate, delete the profile file and create it again):
+Change the viewer password without touching OBS: rename the file to `<new-password>_<token>`
+(letters, digits, `-`, `_`) and set `"FileName"` inside it to the new name; OBS must restart
+its stream to pick it up. A brand-new profile (new token) instead:
 
 ```sh
 docker run --rm -v ~/docker/broadcast-box/profiles:/profiles -e STREAM_PROFILE_PATH=/profiles \
-  seaduboi/broadcast-box:v2.1.1 -createNewProfile -streamKey NAME
+  seaduboi/broadcast-box:v2.1.1 -createNewProfile -streamKey PASSWORD
+# then set "IsPublic": false in the new file
 ```
 
 ## Notes

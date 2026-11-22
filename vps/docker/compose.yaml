@@ -34,6 +34,9 @@ services:
       NETWORK_TEST_ON_START: "false"  # would exit if the public UDP check fails
       STREAM_PROFILE_PATH: /profiles
       STREAM_PROFILE_POLICY: RESERVED  # only reserved stream keys + their token may publish
+      # The stream key doubles as the viewer password (see broadcast-box/web/index.html),
+      # so never list streams publicly.
+      DISABLE_STATUS: "true"
       FRONTEND_PATH: /web  # our player-only page instead of the bundled UI (no /admin, /publish)
     volumes:
       - ./broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
