@@ -152,7 +152,8 @@
     async function connect() {
       stop()
       pc = new RTCPeerConnection()
-      pc.addTransceiver('audio', { direction: 'recvonly' })
+      // ?noaudio: video only, so the browser has no audio to hold video back for (lip sync).
+      if (!new URLSearchParams(location.search).has('noaudio')) pc.addTransceiver('audio', { direction: 'recvonly' })
       pc.addTransceiver('video', { direction: 'recvonly' })
       // Ask for the smallest playback buffer WebRTC will allow (it still grows on a jittery
       // connection). Chromium-only for now; other browsers ignore it.
