@@ -1,0 +1,99 @@
+# Inventory of what Coolify runs on the VPS (project "personal", environment "production").
+#
+# Coolify's real source of truth is its Postgres DB + /data/coolify, which scripts/backup.sh
+# captures. This file is the human-readable copy: enough to recreate every app by hand in a
+# fresh Coolify if the DB backup is ever lost. Secret values live in the backup, never here.
+
+coolify:
+  version: 4.7.6
+  dashboard: https://coolify.funiel.com
+  server: { name: Funiels VPS, ip: host.docker.internal, user: root, port: 22 }
+
+apps:
+  radioguessr:
+    repo: funiel/radioguessr          # GitHub, via Coolify GitHub App
+    branch: tv-mode
+    build_pack: dockerfile
+    dockerfile: /Dockerfile
+    base_directory: /
+    port: 3000
+    domain: https://radioguessr.funiel.com
+    volumes:
+      - <uuid>-radioguessr-data:/data
+      - guessr-shared:/shared         # shared with tvguessr (holds guessr.sqlite)
+    env:
+      NUXT_PUBLIC_APP_FLAVOR: radio
+      NUXT_PUBLIC_SISTER_URL: https://tvguessr.funiel.com
+      NUXT_AUTH_URL: https://radioguessr.funiel.com
+      NUXT_AUTH_TRUSTED_ORIGINS: https://radioguessr.funiel.com,https://tvguessr.funiel.com
+      NUXT_AUTH_COOKIE_DOMAIN: funiel.com
+      NUXT_DATA_DIR: /data
+      NUXT_DB_PATH: /shared/guessr.sqlite
+      NUXT_MAIL_FROM: RadioGuessr <play@funiel.com>
+      NUXT_PUBLIC_PADDLE_ENVIRONMENT: sandbox
+      NUXT_PUBLIC_ADS_PLACEHOLDERS: "true"
+      NUXT_PUBLIC_LEGAL_HOSTING: Oracle Cloud Infrastructure (Oracle Corporation)
+    secrets: &guessr_secrets
+      - NUXT_ADMIN_EMAIL
+      - NUXT_ADMIN_EMAILS
+      - NUXT_AUTH_SECRET
+      - NUXT_PADDLE_API_KEY
+      - NUXT_PADDLE_WEBHOOK_SECRET
+      - NUXT_PUBLIC_ADSENSE_CLIENT
+      - NUXT_PUBLIC_ADSENSE_SLOT
+      - NUXT_PUBLIC_KOFI_URL
+      - NUXT_PUBLIC_LEGAL_ADDRESS
+      - NUXT_PUBLIC_LEGAL_EMAIL
+      - NUXT_PUBLIC_LEGAL_NAME
+      - NUXT_PUBLIC_LEGAL_TAX_NUMBER
+      - NUXT_PUBLIC_MAP_TILER_KEY
+      - NUXT_PUBLIC_PADDLE_CLIENT_TOKEN
+      - NUXT_PUBLIC_PADDLE_PRICE_MONTHLY
+      - NUXT_PUBLIC_PADDLE_PRICE_YEARLY
+      - NUXT_RESEND_API_KEY
+      - NUXT_TV_PROXY_SECRET
+
+  tvguessr:                           # same repo/image as radioguessr, different flavor
+    repo: funiel/radioguessr
+    branch: tv-mode
+    build_pack: dockerfile
+    dockerfile: /Dockerfile
+    base_directory: /
+    port: 3000
+    domain: https://tvguessr.funiel.com
+    volumes:
+      - <uuid>-tvguessr-data:/data
+      - guessr-shared:/shared
+    env:
+      NUXT_PUBLIC_APP_FLAVOR: tv
+      NUXT_PUBLIC_SISTER_URL: https://radioguessr.funiel.com
+      NUXT_AUTH_URL: https://tvguessr.funiel.com
+      NUXT_AUTH_TRUSTED_ORIGINS: https://radioguessr.funiel.com,https://tvguessr.funiel.com
+      NUXT_AUTH_COOKIE_DOMAIN: funiel.com
+      NUXT_DATA_DIR: /data
+      NUXT_DB_PATH: /shared/guessr.sqlite
+      NUXT_MAIL_FROM: TVGuessr <play@funiel.com>
+      NUXT_PUBLIC_PADDLE_ENVIRONMENT: sandbox
+      NUXT_PUBLIC_ADS_PLACEHOLDERS: "true"
+      NUXT_PUBLIC_LEGAL_HOSTING: Oracle Cloud Infrastructure (Oracle Corporation)
+    secrets: *guessr_secrets
+
+  reddit-scroller:
+    repo: funiel/reddit-scroller
+    branch: new
+    build_pack: dockerfile
+    dockerfile: /Dockerfile
+    base_directory: /
+    port: 3000
+    domain: https://reddit-scroller.funiel.com
+    volumes: []
+    env:
+      NUXT_PUBLIC_PROVIDER: redgifs
+    secrets:
+      - NUXT_API_SECRET
+      - NUXT_APP_ID
+      - NUXT_MAIL_FROM
+      - NUXT_PASSWORD
+      - NUXT_SITE_PASSWORD
+      - NUXT_TOKEN
+      - NUXT_USERNAME
