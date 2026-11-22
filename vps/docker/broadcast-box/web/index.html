@@ -154,6 +154,12 @@
       pc = new RTCPeerConnection()
       pc.addTransceiver('audio', { direction: 'recvonly' })
       pc.addTransceiver('video', { direction: 'recvonly' })
+      // Ask for the smallest playback buffer WebRTC will allow (it still grows on a jittery
+      // connection). Chromium-only for now; other browsers ignore it.
+      for (const receiver of pc.getReceivers()) {
+        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0
+        else if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0
+      }
       pc.ontrack = (e) => { video.srcObject = e.streams[0] }
       pc.oniceconnectionstatechange = () => {
         const state = pc?.iceConnectionState
