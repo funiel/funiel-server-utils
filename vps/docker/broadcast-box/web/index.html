@@ -187,6 +187,48 @@
       }
     }
 
+    // ---- stats overlay (open with ?stats) ----
+    // Per-second averages from WebRTC getStats: how long frames wait in the jitter buffer,
+    // receive→decoded processing time, decode time, network RTT.
+    if (new URLSearchParams(location.search).has('stats')) {
+      const box = document.createElement('pre')
+      box.style.cssText = 'position:fixed;top:8px;left:8px;z-index:20;margin:0;padding:8px 10px;' +
+        'background:rgba(0,0,0,.7);color:#9f9;font:12px/1.4 ui-monospace,monospace;border-radius:6px;pointer-events:none'
+      document.body.append(box)
+      let prev = {}
+      setInterval(async () => {
+        if (!pc) return void (box.textContent = 'not connected')
+        const stats = await pc.getStats()
+        let v, a, pair
+        stats.forEach((s) => {
+          if (s.type === 'inbound-rtp' && s.kind === 'video') v = s
+          if (s.type === 'inbound-rtp' && s.kind === 'audio') a = s
+          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s
+        })
+        if (!v) return void (box.textContent = 'waiting for video')
+        // Per-second delta of a cumulative counter; ms per item = delta(total seconds) / delta(count).
+        const delta = (cur, old, key) => (cur?.[key] ?? 0) - (old?.[key] ?? 0)
+        const msPer = (cur, old, key, countKey) => {
+          const n = delta(cur, old, countKey)
+          return cur && n ? delta(cur, old, key) / n * 1000 : NaN
+        }
+        const jitterVideo = msPer(v, prev.v, 'jitterBufferDelay', 'jitterBufferEmittedCount')
+        const jitterAudio = msPer(a, prev.a, 'jitterBufferDelay', 'jitterBufferEmittedCount')
+        const receiveToDecoded = msPer(v, prev.v, 'totalProcessingDelay', 'framesDecoded')
+        const decode = msPer(v, prev.v, 'totalDecodeTime', 'framesDecoded')
+        const ms = (x) => Number.isFinite(x) ? `${x.toFixed(0)} ms` : '-'
+        box.textContent = [
+          `video        ${v.frameWidth}x${v.frameHeight} @ ${v.framesPerSecond ?? '-'} fps, ${(delta(v, prev.v, 'bytesReceived') * 8 / 1e6).toFixed(1)} Mbit/s`,
+          `network RTT  ${ms(pair?.currentRoundTripTime * 1000)}`,
+          `jitter buf   ${ms(jitterVideo)} video, ${ms(jitterAudio)} audio`,
+          `receive->dec ${ms(receiveToDecoded)} (includes jitter buf + decode)`,
+          `decode       ${ms(decode)}`,
+          `lost/dropped ${v.packetsLost ?? 0} pkts / ${v.framesDropped ?? 0} frames`,
+        ].join('\n')
+        prev = { v, a }
+      }, 1000)
+    }
+
     // ---- unmute prompt ----
     const syncUnmute = () => { $('unmute').hidden = !video.muted }
     video.addEventListener('volumechange', syncUnmute)
