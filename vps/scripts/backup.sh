@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pull everything that is NOT in git off the VPS into backups/<timestamp>/ on this machine:
-#   - Minecraft worlds, configs and plugins (~/docker/minecraft*), Screego users (~/docker/screego)
+#   - Minecraft worlds, configs and plugins (~/docker/minecraft*), Broadcast Box stream profiles (~/docker/broadcast-box)
 #   - secret env files (~/docker/*.env, ~/docker/.env)
 #   - all Docker volumes except Coolify's own DB/Redis (app data, guessr.sqlite, ...)
 #   - Coolify: Postgres dump + /data/coolify (APP_KEY, SSH keys, proxy config, certs)
@@ -27,7 +27,7 @@ trap 'remote "timeout 20 docker exec mc rcon-cli save-on >/dev/null 2>&1" || tru
 remote 'docker run --rm -v ~/docker:/d:ro alpine tar -C /d -czf - \
   --exclude="*/libraries" --exclude="*/versions" --exclude="*/cache" --exclude="*/.cache" \
   --exclude="*/logs" --exclude="*/paper-*.jar" --exclude="*/spark/tmp" \
-  minecraft minecraft-speedrun screego' > "$OUT/docker-data.tgz"
+  minecraft minecraft-speedrun broadcast-box' > "$OUT/docker-data.tgz"
 remote 'timeout 20 docker exec mc rcon-cli save-on >/dev/null 2>&1' || true
 trap - EXIT
 

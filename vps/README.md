@@ -12,7 +12,7 @@ Everything needed to rebuild `funiels-vps` (Oracle Cloud free tier, Ubuntu 24.04
 | radioguessr.funiel.com / tvguessr.funiel.com | Coolify app, `funiel/radioguessr@tv-mode` | `coolify/apps.yaml` |
 | reddit-scroller.funiel.com | Coolify app, `funiel/reddit-scroller@new` | `coolify/apps.yaml` |
 | coolify.funiel.com | Coolify dashboard | — |
-| screego.funiel.com (screen sharing; TURN 3478 tcp/udp, relay 50000–50100/udp) | `docker compose` in `~/docker`, HTTPS via Coolify's Traefik (labels) | `docker/compose.yaml` |
+| live.funiel.com (Broadcast Box: OBS → WHIP → browser; WebRTC on 50000 tcp/udp) | `docker compose` in `~/docker`, HTTPS via Coolify's Traefik (labels) | `docker/compose.yaml` |
 
 Minecraft plugins (backed up with the world, not downloaded at boot): Geyser + Floodgate,
 ViaVersion, Chunky, DistantHorizonsSupport, spark. `minecraft-speedrun` (WorldEater) and the
@@ -25,7 +25,7 @@ into `backups/<timestamp>/` (git-ignored, `chmod 700`):
 
 | File | Contents |
 | --- | --- |
-| `docker-data.tgz` | `~/docker/minecraft*` minus jars/libraries/logs (re-downloaded by the image), `~/docker/screego/users` |
+| `docker-data.tgz` | `~/docker/minecraft*` minus jars/libraries/logs (re-downloaded by the image), `~/docker/broadcast-box/profiles` |
 | `env.tgz` | `~/docker/.env` |
 | `volumes/*.tgz` | every Docker volume except coolify-db/redis; SQLite files are `.backup` snapshots |
 | `coolify-db.dump` | `pg_dump -Fc` of Coolify's DB (apps, encrypted env vars, domains, GitHub App) |
@@ -47,7 +47,7 @@ around the copy (skipped if the server is auto-paused, since it's already saved 
 ## Restore onto a new box
 
 1. Create an Ubuntu 24.04 VM (arm64 matches the current one; amd64 works too, images are multi-arch).
-   Open ingress for 22, 80, 443 tcp+udp, 25565 tcp+udp, 3478 tcp+udp and 50000–50100 udp in the
+   Open ingress for 22, 80, 443 tcp+udp, 25565 tcp+udp, 50000 tcp+udp in the
    cloud firewall / security list.
 2. Run:
    ```sh
@@ -57,7 +57,7 @@ around the copy (skipped if the server is auto-paused, since it's already saved 
    (keeping the fresh `.env` but adding the old key as `APP_PREVIOUS_KEYS`), authorizes Coolify's
    old SSH key for root, then restores `~/docker` and starts Minecraft.
 3. Point the `funiel.com` DNS records (`coolify`, `radioguessr`, `tvguessr`, `reddit-scroller`,
-   `screego`, plus whatever you use for Minecraft) at the new IP, and update `SCREEGO_EXTERNAL_IP`
+   `live`, plus whatever you use for Minecraft) at the new IP, and update `NAT_1_TO_1_IP`
    in `docker/compose.yaml`.
 4. In Coolify: Servers → validate the server, then redeploy each app. If the GitHub App lost
    access, reinstall it for the two repos.
@@ -65,14 +65,26 @@ around the copy (skipped if the server is auto-paused, since it's already saved 
 If the Coolify DB is unusable, install Coolify fresh and recreate the apps from
 `coolify/apps.yaml`, then put the app volumes back from `volumes/`.
 
-## Screego
+## Broadcast Box (live.funiel.com)
 
-Only `funiel` can create rooms (`SCREEGO_AUTH_MODE=all`); anyone with a room link can join.
-Users live in `~/docker/screego/users` (bcrypt, backed up, not in git). Add or change one with:
+Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com/<streamkey>`.
+`STREAM_PROFILE_POLICY=RESERVED`, so only reserved stream keys with their bearer token can publish.
+Reserved key: `funiel`. Profiles (key + token) live in `~/docker/broadcast-box/profiles`
+(backed up, not in git).
+
+OBS (30+): Settings → Stream → Service **WHIP**, Server `https://live.funiel.com/api/whip`,
+Bearer Token = the profile's token. Show it with:
 
 ```sh
-docker run --rm ghcr.io/screego/server:1.12.6 hash --name NAME --pass PASS >> ~/docker/screego/users
-docker compose -f ~/docker/compose.yaml restart screego
+ssh funiel@138.2.155.229 'ls ~/docker/broadcast-box/profiles'   # files are <streamkey>_<token>
+```
+
+Admin UI (`/admin`, create/rotate/remove profiles) logs in with `BROADCAST_BOX_ADMIN_TOKEN` from
+`~/docker/.env`. New key from the CLI:
+
+```sh
+docker run --rm -v ~/docker/broadcast-box/profiles:/profiles -e STREAM_PROFILE_PATH=/profiles \
+  seaduboi/broadcast-box:v2.1.1 -createNewProfile -streamKey NAME
 ```
 
 ## Notes

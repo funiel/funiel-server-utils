@@ -58,7 +58,7 @@ remote "set -e
 # Re-running the installer restarts Coolify with the restored DB.
 remote "curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash -s $COOLIFY_VERSION"
 
-echo "==> 5/6 Restoring ~/docker (Minecraft, Screego)"
+echo "==> 5/6 Restoring ~/docker (Minecraft, Broadcast Box)"
 remote "set -e
   mkdir -p ~/docker
   cp $STAGE/compose.yaml ~/docker/compose.yaml
@@ -72,10 +72,10 @@ remote "sudo rm -rf $STAGE"
 cat <<EOF
 
 Done. Remaining manual steps:
-  - Point DNS (funiel.com: coolify, radioguessr, tvguessr, reddit-scroller, screego) at the new IP.
-  - Update SCREEGO_EXTERNAL_IP in ~/docker/compose.yaml to the new IP and `docker compose up -d`.
+  - Point DNS (funiel.com: coolify, radioguessr, tvguessr, reddit-scroller, live) at the new IP.
+  - Update NAT_1_TO_1_IP in ~/docker/compose.yaml to the new IP and `docker compose up -d`.
   - Open the cloud firewall / security list: 22, 80, 443 (tcp+udp), 25565 (tcp+udp),
-    3478 (tcp+udp), 50000-50100 (udp).
+    50000 (tcp+udp).
   - Log into https://coolify.funiel.com, check Servers -> "Validate", then redeploy each app.
   - If Coolify's GitHub App lost access, reinstall it for funiel/radioguessr + funiel/reddit-scroller.
 EOF

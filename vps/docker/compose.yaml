@@ -17,24 +17,26 @@ services:
     volumes:
       - ./minecraft:/data
     restart: unless-stopped
-  screego:
-    image: ghcr.io/screego/server:1.12.6
-    container_name: screego
+  broadcast-box:
+    image: seaduboi/broadcast-box:v2.1.1
+    container_name: broadcast-box
     restart: unless-stopped
     ports:
-      - "3478:3478/tcp"     # TURN
-      - "3478:3478/udp"
-      - "50000-50100:50000-50100/udp"  # TURN relay range
+      - "50000:50000/udp"  # WebRTC (UDP_MUX_PORT), OBS in + viewers out
+      - "50000:50000/tcp"  # WebRTC over TCP for UDP-blocked viewers
     environment:
-      SCREEGO_EXTERNAL_IP: "138.2.155.229"
-      SCREEGO_SECRET: ${SCREEGO_SECRET}
-      SCREEGO_SERVER_TLS: "false"
-      SCREEGO_TRUST_PROXY_HEADERS: "true"
-      SCREEGO_TURN_PORT_RANGE: "50000:50100"
-      SCREEGO_AUTH_MODE: all  # login needed to create rooms, not to join
-      SCREEGO_USERS_FILE: /users
+      NAT_1_TO_1_IP: "138.2.155.229"
+      # IPv4 only (the container has no routable IPv6; binding its link-local address fails).
+      # tcp4 must be listed or TCP_MUX_ADDRESS is never used.
+      NETWORK_TYPES: "udp4|tcp4"
+      UDP_MUX_PORT: "50000"
+      TCP_MUX_ADDRESS: ":50000"
+      NETWORK_TEST_ON_START: "false"  # would exit if the public UDP check fails
+      STREAM_PROFILE_PATH: /profiles
+      STREAM_PROFILE_POLICY: RESERVED  # only reserved stream keys + their token may publish
+      FRONTEND_ADMIN_TOKEN: ${BROADCAST_BOX_ADMIN_TOKEN}
     volumes:
-      - ./screego/users:/users:ro  # `screego hash --name X --pass Y` lines, kept out of git
+      - ./broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
     networks:
       - default
       - coolify
@@ -42,15 +44,15 @@ services:
       # Routed by Coolify's Traefik (coolify-proxy) like the Coolify apps.
       traefik.enable: "true"
       traefik.docker.network: coolify
-      traefik.http.middlewares.screego-https.redirectscheme.scheme: https
-      traefik.http.routers.screego-http.rule: Host(`screego.funiel.com`)
-      traefik.http.routers.screego-http.entrypoints: http
-      traefik.http.routers.screego-http.middlewares: screego-https
-      traefik.http.routers.screego.rule: Host(`screego.funiel.com`)
-      traefik.http.routers.screego.entrypoints: https
-      traefik.http.routers.screego.tls: "true"
-      traefik.http.routers.screego.tls.certresolver: letsencrypt
-      traefik.http.services.screego.loadbalancer.server.port: "5050"
+      traefik.http.middlewares.live-https.redirectscheme.scheme: https
+      traefik.http.routers.live-http.rule: Host(`live.funiel.com`)
+      traefik.http.routers.live-http.entrypoints: http
+      traefik.http.routers.live-http.middlewares: live-https
+      traefik.http.routers.live.rule: Host(`live.funiel.com`)
+      traefik.http.routers.live.entrypoints: https
+      traefik.http.routers.live.tls: "true"
+      traefik.http.routers.live.tls.certresolver: letsencrypt
+      traefik.http.services.live.loadbalancer.server.port: "8080"
   # mc-speedrun:
   #   image: itzg/minecraft-server
   #   container_name: mc-speedrun
