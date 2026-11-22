@@ -17,6 +17,40 @@ services:
     volumes:
       - ./minecraft:/data
     restart: unless-stopped
+  screego:
+    image: ghcr.io/screego/server:1.12.6
+    container_name: screego
+    restart: unless-stopped
+    ports:
+      - "3478:3478/tcp"     # TURN
+      - "3478:3478/udp"
+      - "50000-50100:50000-50100/udp"  # TURN relay range
+    environment:
+      SCREEGO_EXTERNAL_IP: "138.2.155.229"
+      SCREEGO_SECRET: ${SCREEGO_SECRET}
+      SCREEGO_SERVER_TLS: "false"
+      SCREEGO_TRUST_PROXY_HEADERS: "true"
+      SCREEGO_TURN_PORT_RANGE: "50000:50100"
+      SCREEGO_AUTH_MODE: all  # login needed to create rooms, not to join
+      SCREEGO_USERS_FILE: /users
+    volumes:
+      - ./screego/users:/users:ro  # `screego hash --name X --pass Y` lines, kept out of git
+    networks:
+      - default
+      - coolify
+    labels:
+      # Routed by Coolify's Traefik (coolify-proxy) like the Coolify apps.
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.middlewares.screego-https.redirectscheme.scheme: https
+      traefik.http.routers.screego-http.rule: Host(`screego.funiel.com`)
+      traefik.http.routers.screego-http.entrypoints: http
+      traefik.http.routers.screego-http.middlewares: screego-https
+      traefik.http.routers.screego.rule: Host(`screego.funiel.com`)
+      traefik.http.routers.screego.entrypoints: https
+      traefik.http.routers.screego.tls: "true"
+      traefik.http.routers.screego.tls.certresolver: letsencrypt
+      traefik.http.services.screego.loadbalancer.server.port: "5050"
   # mc-speedrun:
   #   image: itzg/minecraft-server
   #   container_name: mc-speedrun
@@ -69,3 +103,7 @@ services:
   #     - ./teamspeak:/data       # full access to server files & database
   #   environment:
   #     - TSSERVER_LICENSE_ACCEPTED=accept
+
+networks:
+  coolify:
+    external: true
