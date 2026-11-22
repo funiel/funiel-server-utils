@@ -69,8 +69,10 @@ If the Coolify DB is unusable, install Coolify fresh and recreate the apps from
 
 Low-latency streaming: OBS publishes over WHIP, viewers watch at `https://live.funiel.com`.
 The bundled UI is replaced by [`docker/broadcast-box/web/index.html`](docker/broadcast-box/web/index.html):
-a full-screen player with its own mute/fullscreen buttons (phones hide native controls for
-WebRTC video) and nothing else, so there's no `/admin` or `/publish`.
+a full-screen player skinned with [Media Chrome](https://github.com/muxinc/media-chrome) (vendored
+as one bundled file in `web/vendor/`; play/pause, mute, volume, LIVE, picture-in-picture,
+fullscreen, keyboard shortcuts, plus a "Tap for sound" button since autoplay must start muted) and
+nothing else, so there's no `/admin` or `/publish`.
 
 **Viewer password = stream key.** Watching requires the stream key, so the reserved key is a
 secret password, the profile is private (`IsPublic: false`) and `DISABLE_STATUS` hides the

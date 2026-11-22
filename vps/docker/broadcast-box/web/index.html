@@ -1,9 +1,11 @@
 <!doctype html>
 <!--
   Replaces Broadcast Box's bundled frontend (FRONTEND_PATH): every page is just this full-screen
-  player. The viewer password IS the (secret, non-public) stream key, so nothing can be watched
-  without it. It's read from the URL fragment (live.funiel.com/#<password>, never sent to the
-  server) or asked for once and remembered on the device.
+  player, skinned with Media Chrome (vendor/, see its header for how it was built).
+
+  The viewer password IS the (secret, non-public) stream key, so nothing can be watched without
+  it. It's read from the URL fragment (live.funiel.com/#<password>, never sent to the server) or
+  asked for once and remembered on the device.
 -->
 <html lang="en">
 <head>
@@ -11,61 +13,84 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>live</title>
+  <script type="module" src="/vendor/media-chrome-4.19.5.min.js"></script>
   <style>
     :root { color-scheme: dark; font: 15px/1.4 system-ui, -apple-system, sans-serif; }
     html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
-    #stage { position: fixed; inset: 0; }
-    video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
-
-    .center { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
     [hidden] { display: none !important; }
 
+    media-controller {
+      width: 100vw; height: 100vh; height: 100dvh; display: block;
+      --media-primary-color: #fff;
+      --media-control-background: transparent;
+      --media-control-hover-background: rgba(255, 255, 255, .12);
+      --media-range-track-background: rgba(255, 255, 255, .25);
+      --media-font-family: inherit;
+    }
+    media-controller video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+    media-control-bar {
+      width: 100%;
+      padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+      background: linear-gradient(transparent, rgba(0, 0, 0, .7));
+      box-sizing: border-box;
+    }
+    media-control-bar > * { padding: 12px 10px; }
+    media-live-button { --media-live-button-icon-color: #e5484d; }
+    .spacer { flex: 1; }
+
+    /* Big unmute prompt: browsers only autoplay muted, and it's easy to miss on a phone. */
+    #unmute {
+      font: inherit; font-size: 16px; color: #fff; cursor: pointer;
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 20px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .65);
+    }
+    #unmute svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    .center { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; z-index: 10; }
     form { display: flex; gap: 8px; }
-    input, button {
+    input, button.plain {
       font: inherit; color: #eee; background: #1a1a1a; border: 1px solid #333;
       border-radius: 8px; padding: 10px 14px;
     }
     input { width: min(60vw, 260px); }
-    button { cursor: pointer; }
-    button:hover { background: #262626; }
-
-    #status { color: #777; font-size: 14px; }
-    #status button { all: unset; cursor: pointer; text-decoration: underline; margin-top: 8px; display: inline-block; }
-
-    #controls {
-      position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
-      display: flex; gap: 8px; transition: opacity .3s;
-    }
-    #controls.idle { opacity: 0; pointer-events: none; }
-    #controls button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: rgba(20,20,20,.75); }
-    #controls svg { width: 22px; height: 22px; fill: none; stroke: #eee; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    #unmute { width: auto !important; padding: 0 16px !important; border-radius: 22px !important; gap: 8px; grid-auto-flow: column; }
+    button.plain { cursor: pointer; }
+    button.plain:hover { background: #262626; }
+    #status { color: #777; font-size: 14px; pointer-events: none; }
+    #status button { all: unset; cursor: pointer; text-decoration: underline; margin-top: 8px; display: inline-block; pointer-events: auto; }
   </style>
 </head>
 <body>
-  <div id="stage"><video id="video" autoplay playsinline muted></video></div>
+  <media-controller id="player" defaultstreamtype="live" autohide="2" hidden>
+    <video slot="media" id="video" autoplay playsinline muted></video>
+
+    <media-loading-indicator slot="centered-chrome" noautohide></media-loading-indicator>
+    <div slot="centered-chrome" noautohide>
+      <button id="unmute" hidden>
+        <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
+        Tap for sound
+      </button>
+    </div>
+
+    <media-control-bar>
+      <media-play-button></media-play-button>
+      <media-mute-button></media-mute-button>
+      <media-volume-range></media-volume-range>
+      <media-live-button></media-live-button>
+      <span class="spacer"></span>
+      <media-pip-button></media-pip-button>
+      <media-fullscreen-button></media-fullscreen-button>
+    </media-control-bar>
+  </media-controller>
 
   <div class="center" id="login" hidden>
     <form id="loginForm">
       <input id="password" type="password" placeholder="Password" autocomplete="current-password" autofocus>
-      <button>Watch</button>
+      <button class="plain">Watch</button>
     </form>
   </div>
 
   <div class="center" id="status" hidden>
     <div>Offline or wrong password<br><button id="changePassword">Change password</button></div>
-  </div>
-
-  <div id="controls" class="idle" hidden>
-    <button id="unmute" title="Unmute">
-      <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>Tap for sound
-    </button>
-    <button id="mute" title="Mute" hidden>
-      <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
-    </button>
-    <button id="fullscreen" title="Fullscreen">
-      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-    </button>
   </div>
 
   <script>
@@ -76,7 +101,6 @@
     let password = null
     let pc = null
     let retryTimer = null
-    let idleTimer = null
 
     function storage(fn) { try { return fn(localStorage) } catch { return null } }
 
@@ -106,6 +130,7 @@
       storage((s) => s.removeItem(STORAGE_KEY))
       stop()
       $('status').hidden = true
+      $('player').hidden = true
       $('password').value = ''
       $('login').hidden = false
       $('password').focus()
@@ -119,7 +144,7 @@
 
     function retry() {
       stop()
-      $('controls').hidden = true
+      $('player').hidden = true
       $('status').hidden = false
       retryTimer = setTimeout(connect, 3000)
     }
@@ -134,8 +159,8 @@
         const state = pc?.iceConnectionState
         if (state === 'connected' || state === 'completed') {
           $('status').hidden = true
-          $('controls').hidden = false
-          wake()
+          $('player').hidden = false
+          video.play().catch(() => {})
         } else if (['failed', 'disconnected', 'closed'].includes(state)) {
           retry()
         }
@@ -156,38 +181,16 @@
       }
     }
 
-    // ---- controls ----
-    function syncMute() {
-      $('unmute').hidden = !video.muted
-      $('mute').hidden = video.muted
+    // ---- unmute prompt ----
+    const syncUnmute = () => { $('unmute').hidden = !video.muted }
+    video.addEventListener('volumechange', syncUnmute)
+    $('unmute').onclick = (e) => {
+      e.stopPropagation()  // don't let the tap also toggle play/pause
+      video.muted = false
+      video.play().catch(() => {})
     }
 
-    $('unmute').onclick = () => { video.muted = false; video.play().catch(() => {}); syncMute(); wake() }
-    $('mute').onclick = () => { video.muted = true; syncMute(); wake() }
-
-    $('fullscreen').onclick = () => {
-      const stage = $('stage')
-      if (document.fullscreenElement || document.webkitFullscreenElement) {
-        (document.exitFullscreen || document.webkitExitFullscreen).call(document)
-      } else if (stage.requestFullscreen) {
-        stage.requestFullscreen().catch(() => video.webkitEnterFullscreen?.())
-      } else if (stage.webkitRequestFullscreen) {
-        stage.webkitRequestFullscreen()
-      } else {
-        video.webkitEnterFullscreen?.()  // iPhone: only the <video> itself can go fullscreen
-      }
-    }
-
-    // Show controls on any touch/mouse activity, hide them again after a few seconds.
-    // While muted, the unmute pill stays visible so phones always have a way to get sound.
-    function wake() {
-      $('controls').classList.remove('idle')
-      clearTimeout(idleTimer)
-      idleTimer = setTimeout(() => { if (!video.muted) $('controls').classList.add('idle') }, 3000)
-    }
-    for (const ev of ['pointermove', 'pointerdown', 'keydown']) addEventListener(ev, wake, { passive: true })
-
-    syncMute()
+    syncUnmute()
     start()
   </script>
 </body>
