@@ -1,9 +1,9 @@
 # Everything that runs on the VPS. Deployed by scripts/deploy.sh (on every push to main, and
 # by the app repos' workflows when they publish a new image).
 #
-# State lives outside this checkout in ~/docker; secrets come from secrets/*.sops.env, which
-# deploy.sh decrypts into .secrets/.
-name: docker
+# State lives in data/ (git-ignored) and in the named volumes at the bottom; secrets come from
+# secrets/*.sops.env, which deploy.sh decrypts into .secrets/.
+name: server
 
 x-app: &app
   restart: unless-stopped
@@ -29,8 +29,8 @@ services:
     volumes:
       # The directory, not the file: git replaces the file on pull and a file mount would go stale.
       - ./caddy:/etc/caddy:ro
-      - caddy_data:/data  # certificates
-      - caddy_config:/config
+      - caddy-data:/data  # certificates
+      - caddy-config:/config
 
   # Both games are the same image (funiel/radioguessr, branch tv-mode) with a different flavor.
   radioguessr:
@@ -86,7 +86,7 @@ services:
       ENABLE_AUTOPAUSE: "TRUE"
       AUTOPAUSE_TIMEOUT_EST: "600"
     volumes:
-      - ~/docker/minecraft:/data
+      - ./data/minecraft:/data
     restart: unless-stopped
   broadcast-box:
     image: seaduboi/broadcast-box:v2.1.1
@@ -110,7 +110,7 @@ services:
       DISABLE_STATUS: "true"
       FRONTEND_PATH: /web  # our player-only page instead of the bundled UI (no /admin, /publish)
     volumes:
-      - ~/docker/broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
+      - ./data/broadcast-box:/profiles  # reserved stream keys + bearer tokens
       - ./broadcast-box/web:/web:ro
   # mc-speedrun:
   #   image: itzg/minecraft-server
@@ -134,7 +134,7 @@ services:
   #       funiels
   #       romi1122
   #   volumes:
-  #     - ~/docker/minecraft-speedrun:/data
+  #     - ./data/minecraft-speedrun:/data
   #   restart: unless-stopped
   # mc-sunlit:
   #   image: itzg/minecraft-server
@@ -146,12 +146,12 @@ services:
   #     EULA: "TRUE"
   #     TYPE: "AUTO_CURSEFORGE"
   #     CF_SLUG: "society-sunlit-valley"
-  #     CF_API_KEY: ${CF_API_KEY}
   #     MEMORY: "8G"
   #     MOTD: "Funiels Sunlit Valley Server"
   #     ENABLE_AUTOPAUSE: "FALSE"
+  #   env_file: .secrets/curseforge.env  # CF_API_KEY
   #   volumes:
-  #     - ~/docker/minecraft-sunlit:/data
+  #     - ./data/minecraft-sunlit:/data
   #   restart: unless-stopped
   # teamspeak:
   #   image: codeberg.org/indogermane/teamspeak6-server-arm:latest  # or :beta6
@@ -161,14 +161,16 @@ services:
   #     - "30033:30033/tcp"  # File transfer
   #     - "10080:10080/tcp"  # Web query (optional)
   #   volumes:
-  #     - ~/docker/teamspeak:/data       # full access to server files & database
+  #     - ./data/teamspeak:/data       # full access to server files & database
   #   environment:
   #     - TSSERVER_LICENSE_ACCEPTED=accept
 
+# Fixed names (no project prefix) so backups restore onto them directly.
 volumes:
-  caddy_data:
-  caddy_config:
-  # Fixed names (no project prefix) so backups restore onto them directly.
+  caddy-data:
+    name: caddy-data
+  caddy-config:
+    name: caddy-config
   radioguessr-data:
     name: radioguessr-data
   tvguessr-data:

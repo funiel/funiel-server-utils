@@ -1,5 +1,5 @@
-# Who can decrypt vps/docker/secrets/*.sops.env. After changing this list, run
-#   sops updatekeys vps/docker/secrets/<file>
+# Who can decrypt secrets/*.sops.env. After changing this list, run
+#   sops updatekeys secrets/<file>
 # for every file.
 creation_rules:
   - path_regex: \.sops\.env$

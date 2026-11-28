@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Pull everything that is NOT in git off the VPS into backups/<timestamp>/ on this machine:
-#   - Minecraft worlds, configs and plugins (~/docker/minecraft*), Broadcast Box stream profiles (~/docker/broadcast-box)
-#   - ~/docker/.env
+#   - data/ in the server's checkout: Minecraft worlds, configs and plugins, Broadcast Box
+#     stream profiles
 #   - all Docker volumes (app data, guessr.sqlite, Caddy's certificates)
 #   - the server's own keys: its age key (decrypts secrets/*.sops.env) and its read-only
 #     deploy key for this repo
 #
-# Usage: vps/scripts/backup.sh [user@host]
+# Usage: scripts/backup.sh [user@host]
 set -euo pipefail
 
 HOST="${1:-${VPS_HOST:-funiel@138.2.155.229}}"
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DATA="funiel-server-utils/data"  # relative to the remote home directory
 OUT="$ROOT/backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT/volumes"
 chmod 700 "$ROOT/backups" "$OUT"
@@ -25,16 +26,11 @@ remote 'timeout 20 docker exec mc rcon-cli save-off >/dev/null 2>&1 && timeout 6
   || echo "    (rcon unavailable, server probably paused; copying as-is)"
 trap 'remote "timeout 20 docker exec mc rcon-cli save-on >/dev/null 2>&1" || true' EXIT
 # Some world files are 0600 opc, so read them as root through a throwaway container.
-remote 'docker run --rm -v ~/docker:/d:ro alpine tar -C /d -czf - \
-  --exclude="*/libraries" --exclude="*/versions" --exclude="*/cache" --exclude="*/.cache" \
-  --exclude="*/logs" --exclude="*/paper-*.jar" --exclude="*/spark/tmp" \
-  minecraft minecraft-speedrun broadcast-box' > "$OUT/docker-data.tgz"
+remote "docker run --rm -v ~/$DATA:/d:ro alpine tar -C /d -czf - \
+  --exclude='*/libraries' --exclude='*/versions' --exclude='*/cache' --exclude='*/.cache' \
+  --exclude='*/logs' --exclude='*/paper-*.jar' --exclude='*/spark/tmp' ." > "$OUT/data.tgz"
 remote 'timeout 20 docker exec mc rcon-cli save-on >/dev/null 2>&1' || true
 trap - EXIT
-
-echo "--> Env files"
-# shellcheck disable=SC2016  # expands on the server
-remote 'cd ~/docker && tar -czf - $(ls -A | grep -E "(^|\.)env$")' > "$OUT/env.tgz"
 
 echo "--> Docker volumes"
 for vol in $(remote 'docker volume ls -q'); do

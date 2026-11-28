@@ -1,8 +1,10 @@
+# laptop: scripts/backup.sh output
 backups/
-*.env
-.env
-!*.env.example
-# encrypted with sops, meant to be committed; the decrypted copies land in .secrets/
-!*.sops.env
+# server: state the containers write (Minecraft worlds, stream profiles)
+data/
+# server: secrets/*.sops.env decrypted by scripts/deploy.sh
 .secrets/
+# never commit a plain env file; the encrypted ones are fine
+*.env
+!*.sops.env
 .DS_Store

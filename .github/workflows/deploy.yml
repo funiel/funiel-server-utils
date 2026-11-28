@@ -3,7 +3,7 @@ name: Deploy
 on:
   push:
     branches: [main]
-    paths: ["vps/**", ".sops.yaml", ".github/workflows/deploy.yml"]
+    paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
 
@@ -13,16 +13,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Lint scripts
-        run: shellcheck vps/scripts/*.sh
+        run: shellcheck scripts/*.sh
       - name: Check compose file
-        working-directory: vps/docker
         run: |
           # compose insists the env files exist; their contents don't matter here
           mkdir -p .secrets
           for f in secrets/*.sops.env; do : > ".secrets/$(basename "$f" .sops.env).env"; done
           docker compose config --quiet
       - name: Check Caddyfile
-        run: docker run --rm -v "$PWD/vps/docker/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+        run: docker run --rm -v "$PWD/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
 
   deploy:
     needs: validate
@@ -39,5 +38,11 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # The key can only run deploy.sh, whatever command is sent.
-          ssh -T -i ~/.ssh/deploy "$DEPLOY_HOST" < /dev/null
+          # The key can only run deploy.sh, whatever command is sent. 255 is ssh failing to
+          # connect (the server drops some connections while bots hammer port 22): retry those.
+          for i in 1 2 3 4 5; do
+            ssh -T -i ~/.ssh/deploy "$DEPLOY_HOST" < /dev/null && exit 0 || status=$?
+            [ "$status" -eq 255 ] || exit "$status"
+            echo "ssh failed to connect, retrying in $((i * 5))s"; sleep $((i * 5))
+          done
+          exit 255

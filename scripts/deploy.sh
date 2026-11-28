@@ -12,7 +12,7 @@ set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
 SELF="$(readlink -f "$0")"
-REPO="$(cd "$(dirname "$SELF")/../.." && pwd)"
+REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
 
 main() {
   if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
@@ -36,7 +36,7 @@ main() {
   fi
   echo "==> $(git -C "$REPO" log -1 --format='%h %s')"
 
-  cd "$REPO/vps/docker"
+  cd "$REPO"
 
   # secrets/<name>.sops.env -> .secrets/<name>.env (git-ignored), read by compose's env_file.
   umask 077

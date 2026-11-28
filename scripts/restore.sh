@@ -2,7 +2,7 @@
 # Rebuild the whole server on a fresh Ubuntu 24.04 box from a backups/<timestamp>/ dir.
 # The remote user needs passwordless sudo (the default `ubuntu` user on Oracle images has it).
 #
-# Usage: vps/scripts/restore.sh <user@new-host> <backups/TIMESTAMP>
+# Usage: scripts/restore.sh <user@new-host> <backups/TIMESTAMP>
 set -euo pipefail
 
 HOST="${1:?usage: restore.sh <user@host> <backup-dir>}"
@@ -33,23 +33,22 @@ echo "==> 3/5 Restoring Docker volumes"
 remote "cd $STAGE/volumes && for f in *.tgz; do
   v=\${f%.tgz}; echo \"    \$v\"
   # labelled like compose would have, so it adopts them without complaint
-  sudo docker volume create --label com.docker.compose.project=docker --label com.docker.compose.volume=\"\${v#docker_}\" \"\$v\" >/dev/null
+  sudo docker volume create --label com.docker.compose.project=server --label com.docker.compose.volume=\"\$v\" \"\$v\" >/dev/null
   sudo docker run --rm -v \"\$v\":/v -v $STAGE/volumes:/b:ro alpine tar -C /v -xzf \"/b/\$f\"
 done"
 
-echo "==> 4/5 Restoring ~/docker (Minecraft worlds, Broadcast Box profiles) and cloning this repo"
+echo "==> 4/5 Cloning this repo, restoring data/ (Minecraft worlds, Broadcast Box profiles)"
 remote "set -e
-  mkdir -p ~/docker
-  tar -C ~/docker -xzf $STAGE/env.tgz && chmod 600 ~/docker/.env
-  sudo tar -C ~/docker --same-owner -xzf $STAGE/docker-data.tgz
   ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
   [ -d ~/funiel-server-utils ] || git -c core.sshCommand='ssh -i ~/.ssh/infra_deploy -o IdentitiesOnly=yes' clone -q $REPO_URL ~/funiel-server-utils
-  git -C ~/funiel-server-utils config core.sshCommand 'ssh -i ~/.ssh/infra_deploy -o IdentitiesOnly=yes'"
+  git -C ~/funiel-server-utils config core.sshCommand 'ssh -i ~/.ssh/infra_deploy -o IdentitiesOnly=yes'
+  mkdir -p ~/funiel-server-utils/data
+  sudo tar -C ~/funiel-server-utils/data --same-owner -xzf $STAGE/data.tgz"
 
 echo "==> 5/5 Starting everything that doesn't need a private image"
 # The app images live in ghcr.io and are pulled when the app repos' workflows deploy (see below).
 # sg: the docker group membership from step 2 isn't active in this login yet.
-remote "sg docker -c 'cd ~/funiel-server-utils/vps/docker && mkdir -p .secrets && touch .secrets/guessr.env .secrets/reddit-scroller.env && docker compose up -d caddy mc broadcast-box'"
+remote "sg docker -c 'cd ~/funiel-server-utils && mkdir -p .secrets && touch .secrets/guessr.env .secrets/reddit-scroller.env .secrets/curseforge.env && docker compose up -d caddy mc broadcast-box'"
 remote "sudo rm -rf $STAGE"
 
 cat <<'MSG'
@@ -57,9 +56,9 @@ cat <<'MSG'
 Done. Remaining manual steps:
   - Open the cloud firewall / security list: 22, 80, 443 (tcp+udp), 25565 (tcp+udp), 50000 (tcp+udp).
   - Point DNS (funiel.com: radioguessr, tvguessr, reddit-scroller, live) at the new IP.
-  - New IP? Update NAT_1_TO_1_IP in vps/docker/compose.yaml, and the DEPLOY_HOST variable and
-    DEPLOY_KNOWN_HOSTS (ssh-keyscan -t ed25519 NEW_IP) in the three repos (see vps/README.md).
-  - Authorize CI's deploy key on the new box (the line is in vps/README.md, "CI access").
+  - New IP? Update NAT_1_TO_1_IP in compose.yaml, and the DEPLOY_HOST variable and
+    DEPLOY_KNOWN_HOSTS (ssh-keyscan -t ed25519 NEW_IP) in the three repos (see README.md).
+  - Authorize CI's deploy key on the new box (the line is in README.md, "CI access").
   - Run the "Deploy" workflow in funiel/radioguessr and funiel/reddit-scroller (gh workflow run
     deploy.yml -R funiel/<repo> --ref <branch>): that pulls their images and starts them.
 MSG
