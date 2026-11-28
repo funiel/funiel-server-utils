@@ -32,7 +32,8 @@ remote "set -e
 echo "==> 3/5 Restoring Docker volumes"
 remote "cd $STAGE/volumes && for f in *.tgz; do
   v=\${f%.tgz}; echo \"    \$v\"
-  sudo docker volume create \"\$v\" >/dev/null
+  # labelled like compose would have, so it adopts them without complaint
+  sudo docker volume create --label com.docker.compose.project=docker --label com.docker.compose.volume=\"\${v#docker_}\" \"\$v\" >/dev/null
   sudo docker run --rm -v \"\$v\":/v -v $STAGE/volumes:/b:ro alpine tar -C /v -xzf \"/b/\$f\"
 done"
 

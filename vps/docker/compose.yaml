@@ -12,7 +12,7 @@ x-guessr-env: &guessr-env
   NUXT_AUTH_TRUSTED_ORIGINS: https://radioguessr.funiel.com,https://tvguessr.funiel.com
   NUXT_AUTH_COOKIE_DOMAIN: funiel.com
   NUXT_DATA_DIR: /data
-  NUXT_DB_PATH: /shared/guessr.sqlite  # one database for both games
+  NUXT_DB_PATH: /shared/guessr.sqlite
   NUXT_PUBLIC_PADDLE_ENVIRONMENT: sandbox
   NUXT_PUBLIC_ADS_PLACEHOLDERS: "true"
   NUXT_PUBLIC_LEGAL_HOSTING: Oracle Cloud Infrastructure (Oracle Corporation)
@@ -46,7 +46,7 @@ services:
       NUXT_MAIL_FROM: RadioGuessr <play@funiel.com>
     volumes:
       - radioguessr-data:/data
-      - guessr-shared:/shared
+      - guessr-db:/shared  # guessr.sqlite, one database for both games
   tvguessr:
     <<: *app
     image: ghcr.io/funiel/radioguessr:latest
@@ -60,7 +60,7 @@ services:
       NUXT_MAIL_FROM: TVGuessr <play@funiel.com>
     volumes:
       - tvguessr-data:/data
-      - guessr-shared:/shared
+      - guessr-db:/shared  # guessr.sqlite, one database for both games
 
   reddit-scroller:  # funiel/reddit-scroller, branch new
     <<: *app
@@ -173,5 +173,5 @@ volumes:
     name: radioguessr-data
   tvguessr-data:
     name: tvguessr-data
-  guessr-shared:
-    name: guessr-shared
+  guessr-db:
+    name: guessr-db
