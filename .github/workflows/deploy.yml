@@ -1,0 +1,43 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ["vps/**", ".sops.yaml", ".github/workflows/deploy.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint scripts
+        run: shellcheck vps/scripts/*.sh
+      - name: Check compose file
+        working-directory: vps/docker
+        run: |
+          # compose insists the env files exist; their contents don't matter here
+          mkdir -p .secrets
+          for f in secrets/*.sops.env; do : > ".secrets/$(basename "$f" .sops.env).env"; done
+          docker compose config --quiet
+      - name: Check Caddyfile
+        run: docker run --rm -v "$PWD/vps/docker/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+
+  deploy:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    concurrency: deploy
+    steps:
+      - name: Run deploy.sh on the VPS
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The key can only run deploy.sh, whatever command is sent.
+          ssh -T -i ~/.ssh/deploy "$DEPLOY_HOST" < /dev/null

@@ -2,4 +2,7 @@ backups/
 *.env
 .env
 !*.env.example
+# encrypted with sops, meant to be committed; the decrypted copies land in .secrets/
+!*.sops.env
+.secrets/
 .DS_Store

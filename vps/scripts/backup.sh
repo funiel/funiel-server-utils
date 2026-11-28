@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Pull everything that is NOT in git off the VPS into backups/<timestamp>/ on this machine:
 #   - Minecraft worlds, configs and plugins (~/docker/minecraft*), Broadcast Box stream profiles (~/docker/broadcast-box)
-#   - secret env files (~/docker/*.env, ~/docker/.env)
-#   - all Docker volumes except Coolify's own DB/Redis (app data, guessr.sqlite, ...)
-#   - Coolify: Postgres dump + /data/coolify (APP_KEY, SSH keys, proxy config, certs)
+#   - ~/docker/.env
+#   - all Docker volumes (app data, guessr.sqlite, Caddy's certificates)
+#   - the server's own keys: its age key (decrypts secrets/*.sops.env) and its read-only
+#     deploy key for this repo
 #
 # Usage: vps/scripts/backup.sh [user@host]
 set -euo pipefail
@@ -32,10 +33,11 @@ remote 'timeout 20 docker exec mc rcon-cli save-on >/dev/null 2>&1' || true
 trap - EXIT
 
 echo "--> Env files"
+# shellcheck disable=SC2016  # expands on the server
 remote 'cd ~/docker && tar -czf - $(ls -A | grep -E "(^|\.)env$")' > "$OUT/env.tgz"
 
 echo "--> Docker volumes"
-for vol in $(remote 'docker volume ls -q' | grep -vE '^(coolify-db|coolify-redis)$'); do
+for vol in $(remote 'docker volume ls -q'); do
   echo "    $vol"
   # Live SQLite DBs (guessr.sqlite) get a consistent .backup snapshot instead of a raw file copy.
   remote "docker run --rm -v $vol:/v alpine sh -c '
@@ -48,9 +50,8 @@ for vol in $(remote 'docker volume ls -q' | grep -vE '^(coolify-db|coolify-redis
     tar -C /snap -czf - .'" > "$OUT/volumes/$vol.tgz"
 done
 
-echo "--> Coolify"
-remote 'docker exec coolify-db pg_dump --format=custom --no-acl --no-owner -U coolify -d coolify' > "$OUT/coolify-db.dump"
-remote 'docker run --rm -v /data/coolify:/c:ro alpine tar -C /c -czf - --exclude=./sentinel --exclude=./backups .' > "$OUT/coolify-data.tgz"
+echo "--> Server keys"
+remote 'tar -C ~ -czf - .config/sops/age/keys.txt .ssh/infra_deploy .ssh/infra_deploy.pub' > "$OUT/keys.tgz"
 
 chmod -R go-rwx "$OUT"
 du -sh "$OUT"/* "$OUT"/volumes/* | sed 's|'"$OUT"'/||'

@@ -1,38 +1,94 @@
 # funiels-vps
 
-Everything needed to rebuild `funiels-vps` (Oracle Cloud free tier, Ubuntu 24.04, aarch64,
-`138.2.155.229`) if it disappears.
+Everything that runs on `funiels-vps` (Oracle Cloud free tier, Ubuntu 24.04, aarch64,
+`138.2.155.229`), and everything needed to rebuild it if it disappears.
 
 ## What runs there
 
-| Thing | How | Where it's defined |
-| --- | --- | --- |
-| Minecraft (Paper, `mc`, port 25565 tcp/udp) | plain `docker compose` in `~/docker` | [`docker/compose.yaml`](docker/compose.yaml) |
-| Coolify 4.7.6 + Traefik (ports 80/443) | Coolify installer, `/data/coolify` | [`coolify/apps.yaml`](coolify/apps.yaml) |
-| radioguessr.funiel.com / tvguessr.funiel.com | Coolify app, `funiel/radioguessr@tv-mode` | `coolify/apps.yaml` |
-| reddit-scroller.funiel.com | Coolify app, `funiel/reddit-scroller@new` | `coolify/apps.yaml` |
-| coolify.funiel.com | Coolify dashboard | — |
-| live.funiel.com (Broadcast Box: OBS → WHIP → browser; WebRTC on 50000 tcp/udp) | `docker compose` in `~/docker`, HTTPS via Coolify's Traefik (labels) | `docker/compose.yaml` |
+Everything is one `docker compose` project, [`docker/compose.yaml`](docker/compose.yaml):
+
+| Service | What |
+| --- | --- |
+| `caddy` | Reverse proxy and HTTPS for every site below, ports 80/443. Routes: [`docker/caddy/Caddyfile`](docker/caddy/Caddyfile) |
+| `radioguessr`, `tvguessr` | radioguessr.funiel.com / tvguessr.funiel.com. One image, `ghcr.io/funiel/radioguessr`, built from `funiel/radioguessr@tv-mode` |
+| `reddit-scroller` | reddit-scroller.funiel.com. `ghcr.io/funiel/reddit-scroller`, built from `funiel/reddit-scroller@new` |
+| `mc` | Minecraft (Paper), port 25565 tcp/udp |
+| `broadcast-box` | live.funiel.com (OBS → WHIP → browser), WebRTC on 50000 tcp/udp |
 
 Minecraft plugins (backed up with the world, not downloaded at boot): Geyser + Floodgate,
 ViaVersion, Chunky, DistantHorizonsSupport, spark. `minecraft-speedrun` (WorldEater) and the
 other services in `compose.yaml` are commented out but their data is kept.
 
+On the server, this repo is checked out at `~/funiel-server-utils` and state lives next to it in
+`~/docker` (Minecraft worlds, Broadcast Box profiles) and in Docker volumes.
+
+## Deploying
+
+Push. That's all of it:
+
+- **This repo** (`main`): [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) lints
+  the scripts, checks the compose file and Caddyfile, then runs
+  [`scripts/deploy.sh`](scripts/deploy.sh) on the server: `git pull`, decrypt secrets,
+  `docker compose up -d`, reload Caddy.
+- **An app repo** (`radioguessr@tv-mode`, `reddit-scroller@new`): its `deploy.yml` builds the
+  image on an arm64 runner, pushes it to ghcr.io as `:latest` and `:<commit sha>`, then has
+  `deploy.sh` pull and restart just that app. Pull requests only build.
+
+By hand, from the laptop: `ssh funiel@138.2.155.229 funiel-server-utils/vps/scripts/deploy.sh`.
+
+Roll an app back by pinning its `image:` to an older `:<commit sha>` here and pushing (the old
+image has to be on the server still, or re-run that commit's workflow in the app repo).
+
+**Adding an app:** a service in `compose.yaml`, a block in the `Caddyfile`, a DNS record, and a
+copy of an app repo's `deploy.yml` with the repo's `DEPLOY_SSH_KEY` secret and `DEPLOY_HOST` /
+`DEPLOY_KNOWN_HOSTS` variables set (see "CI access").
+
+## Env vars and secrets
+
+Plain settings go straight into `compose.yaml` under `environment:`.
+
+Secrets are in [`docker/secrets/*.sops.env`](docker/secrets), encrypted with
+[sops](https://github.com/getsops/sops) + age, so they are committed like everything else:
+
+```sh
+sops vps/docker/secrets/guessr.sops.env     # opens $EDITOR on the decrypted file
+git commit -am "..." && git push            # deploys it
+```
+
+`guessr.sops.env` is shared by both games. A new file needs an `env_file: .secrets/<name>.env`
+on its service. Values are written `KEY='value'` (single quotes keep `$` and `#` literal).
+
+Two age keys can decrypt (listed in [`.sops.yaml`](../.sops.yaml)): the laptop's, in
+`~/Library/Application Support/sops/age/keys.txt`, and the server's, in
+`~/.config/sops/age/keys.txt`. **Keep a copy of the laptop key in a password manager**: the
+server's is in every backup, but with both gone the secrets are too.
+
+## CI access
+
+- The server pulls this repo with a read-only deploy key (`~/.ssh/infra_deploy`).
+- The workflows reach the server with one SSH key, stored as the `DEPLOY_SSH_KEY` secret in the
+  three repos. In `~/.ssh/authorized_keys` it is limited to running `deploy.sh`:
+  ```
+  command="/home/funiel/funiel-server-utils/vps/scripts/deploy.sh",restrict ssh-ed25519 AAAA... github-actions-deploy
+  ```
+  The repos also carry the variables `DEPLOY_HOST` (`funiel@138.2.155.229`) and
+  `DEPLOY_KNOWN_HOSTS` (the server's host key).
+- The server has no registry login. An app's workflow passes its short-lived `GITHUB_TOKEN`
+  along when it deploys, which is enough to pull that app's image.
+
 ## What's in git vs. in backups
 
-Git holds config and docs only. Anything with state or secrets comes from `scripts/backup.sh`
-into `backups/<timestamp>/` (git-ignored, `chmod 700`):
+Git holds config, docs and encrypted secrets. Anything with state comes from
+`scripts/backup.sh` into `backups/<timestamp>/` (git-ignored, `chmod 700`):
 
 | File | Contents |
 | --- | --- |
 | `docker-data.tgz` | `~/docker/minecraft*` minus jars/libraries/logs (re-downloaded by the image), `~/docker/broadcast-box/profiles` |
 | `env.tgz` | `~/docker/.env` |
-| `volumes/*.tgz` | every Docker volume except coolify-db/redis; SQLite files are `.backup` snapshots |
-| `coolify-db.dump` | `pg_dump -Fc` of Coolify's DB (apps, encrypted env vars, domains, GitHub App) |
-| `coolify-data.tgz` | `/data/coolify`: `source/.env` (**APP_KEY**), SSH keys, Traefik config + certs |
+| `volumes/*.tgz` | every Docker volume; SQLite files are `.backup` snapshots |
+| `keys.tgz` | the server's age key and its deploy key for this repo |
 
-Without `coolify-data.tgz`'s `APP_KEY` the env vars in the DB dump can't be decrypted. Keep a copy
-of a recent backup somewhere off this laptop, too.
+Keep a copy of a recent backup somewhere off this laptop, too.
 
 ## Back up
 
@@ -46,24 +102,17 @@ around the copy (skipped if the server is auto-paused, since it's already saved 
 
 ## Restore onto a new box
 
-1. Create an Ubuntu 24.04 VM (arm64 matches the current one; amd64 works too, images are multi-arch).
+1. Create an Ubuntu 24.04 VM (arm64 matches the current one and the app images).
    Open ingress for 22, 80, 443 tcp+udp, 25565 tcp+udp, 50000 tcp+udp in the
    cloud firewall / security list.
 2. Run:
    ```sh
    vps/scripts/restore.sh ubuntu@NEW_IP backups/<timestamp>
    ```
-   This installs Coolify (and Docker), restores volumes, restores Coolify's DB and `/data/coolify`
-   (keeping the fresh `.env` but adding the old key as `APP_PREVIOUS_KEYS`), authorizes Coolify's
-   old SSH key for root, then restores `~/docker` and starts Minecraft.
-3. Point the `funiel.com` DNS records (`coolify`, `radioguessr`, `tvguessr`, `reddit-scroller`,
-   `live`, plus whatever you use for Minecraft) at the new IP, and update `NAT_1_TO_1_IP`
-   in `docker/compose.yaml`.
-4. In Coolify: Servers → validate the server, then redeploy each app. If the GitHub App lost
-   access, reinstall it for the two repos.
-
-If the Coolify DB is unusable, install Coolify fresh and recreate the apps from
-`coolify/apps.yaml`, then put the app volumes back from `volumes/`.
+   This installs Docker and sops, restores the volumes, `~/docker` and the server's keys, clones
+   this repo and starts Caddy, Minecraft and Broadcast Box.
+3. Follow the steps it prints: DNS, the new IP in a few places, CI's key, and one run of each
+   app repo's workflow to bring the apps up.
 
 ## Broadcast Box (live.funiel.com)
 
@@ -104,6 +153,6 @@ docker run --rm -v ~/docker/broadcast-box/profiles:/profiles -e STREAM_PROFILE_P
 
 - Oracle's default `/etc/iptables/rules.v4` only allows SSH on `INPUT`. Published Docker ports
   still work because Docker routes them through its own `FORWARD` chains.
-- `~/docker` is the compose project `docker`, so its network is `docker_default`.
+- The compose project is named `docker` (set in `compose.yaml`), so its network is `docker_default`.
 - `server.properties` (incl. RCON password) is generated by the `itzg/minecraft-server` image
   and lives in the backup, not in git.

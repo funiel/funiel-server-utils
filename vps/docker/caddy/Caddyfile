@@ -1,0 +1,23 @@
+# One block per site. Caddy gets and renews the certificates and redirects HTTP to HTTPS itself.
+# Upstreams are compose service names (see ../compose.yaml).
+
+(app) {
+	encode zstd gzip
+	reverse_proxy {args[0]}
+}
+
+radioguessr.funiel.com {
+	import app radioguessr:3000
+}
+
+tvguessr.funiel.com {
+	import app tvguessr:3000
+}
+
+reddit-scroller.funiel.com {
+	import app reddit-scroller:3000
+}
+
+live.funiel.com {
+	import app broadcast-box:8080
+}

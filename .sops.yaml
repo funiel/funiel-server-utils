@@ -1,0 +1,8 @@
+# Who can decrypt vps/docker/secrets/*.sops.env. After changing this list, run
+#   sops updatekeys vps/docker/secrets/<file>
+# for every file.
+creation_rules:
+  - path_regex: \.sops\.env$
+    age: >-
+      age1k603fw3e2grd0a8l8xs4q7cgus2wmjct0pvyzkuutuc0kwlhppws7m0vm8,
+      age14ruge2n5r90ln3u836y7f20my259ca2j55v5vysphcztfyr9fpqszktnpp

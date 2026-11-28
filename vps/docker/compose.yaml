@@ -1,4 +1,75 @@
+# Everything that runs on the VPS. Deployed by scripts/deploy.sh (on every push to main, and
+# by the app repos' workflows when they publish a new image).
+#
+# State lives outside this checkout in ~/docker; secrets come from secrets/*.sops.env, which
+# deploy.sh decrypts into .secrets/.
+name: docker
+
+x-app: &app
+  restart: unless-stopped
+
+x-guessr-env: &guessr-env
+  NUXT_AUTH_TRUSTED_ORIGINS: https://radioguessr.funiel.com,https://tvguessr.funiel.com
+  NUXT_AUTH_COOKIE_DOMAIN: funiel.com
+  NUXT_DATA_DIR: /data
+  NUXT_DB_PATH: /shared/guessr.sqlite  # one database for both games
+  NUXT_PUBLIC_PADDLE_ENVIRONMENT: sandbox
+  NUXT_PUBLIC_ADS_PLACEHOLDERS: "true"
+  NUXT_PUBLIC_LEGAL_HOSTING: Oracle Cloud Infrastructure (Oracle Corporation)
+
 services:
+  caddy:
+    image: caddy:2
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    volumes:
+      # The directory, not the file: git replaces the file on pull and a file mount would go stale.
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data  # certificates
+      - caddy_config:/config
+
+  # Both games are the same image (funiel/radioguessr, branch tv-mode) with a different flavor.
+  radioguessr:
+    <<: *app
+    image: ghcr.io/funiel/radioguessr:latest
+    container_name: radioguessr
+    env_file: .secrets/guessr.env
+    environment:
+      <<: *guessr-env
+      NUXT_PUBLIC_APP_FLAVOR: radio
+      NUXT_PUBLIC_SISTER_URL: https://tvguessr.funiel.com
+      NUXT_AUTH_URL: https://radioguessr.funiel.com
+      NUXT_MAIL_FROM: RadioGuessr <play@funiel.com>
+    volumes:
+      - radioguessr-data:/data
+      - guessr-shared:/shared
+  tvguessr:
+    <<: *app
+    image: ghcr.io/funiel/radioguessr:latest
+    container_name: tvguessr
+    env_file: .secrets/guessr.env
+    environment:
+      <<: *guessr-env
+      NUXT_PUBLIC_APP_FLAVOR: tv
+      NUXT_PUBLIC_SISTER_URL: https://radioguessr.funiel.com
+      NUXT_AUTH_URL: https://tvguessr.funiel.com
+      NUXT_MAIL_FROM: TVGuessr <play@funiel.com>
+    volumes:
+      - tvguessr-data:/data
+      - guessr-shared:/shared
+
+  reddit-scroller:  # funiel/reddit-scroller, branch new
+    <<: *app
+    image: ghcr.io/funiel/reddit-scroller:latest
+    container_name: reddit-scroller
+    env_file: .secrets/reddit-scroller.env
+    environment:
+      NUXT_PUBLIC_PROVIDER: redgifs
+
   mc:
     image: itzg/minecraft-server
     container_name: mc
@@ -15,7 +86,7 @@ services:
       ENABLE_AUTOPAUSE: "TRUE"
       AUTOPAUSE_TIMEOUT_EST: "600"
     volumes:
-      - ./minecraft:/data
+      - ~/docker/minecraft:/data
     restart: unless-stopped
   broadcast-box:
     image: seaduboi/broadcast-box:v2.1.1
@@ -39,24 +110,8 @@ services:
       DISABLE_STATUS: "true"
       FRONTEND_PATH: /web  # our player-only page instead of the bundled UI (no /admin, /publish)
     volumes:
-      - ./broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
+      - ~/docker/broadcast-box/profiles:/profiles  # reserved stream keys + bearer tokens, kept out of git
       - ./broadcast-box/web:/web:ro
-    networks:
-      - default
-      - coolify
-    labels:
-      # Routed by Coolify's Traefik (coolify-proxy) like the Coolify apps.
-      traefik.enable: "true"
-      traefik.docker.network: coolify
-      traefik.http.middlewares.live-https.redirectscheme.scheme: https
-      traefik.http.routers.live-http.rule: Host(`live.funiel.com`)
-      traefik.http.routers.live-http.entrypoints: http
-      traefik.http.routers.live-http.middlewares: live-https
-      traefik.http.routers.live.rule: Host(`live.funiel.com`)
-      traefik.http.routers.live.entrypoints: https
-      traefik.http.routers.live.tls: "true"
-      traefik.http.routers.live.tls.certresolver: letsencrypt
-      traefik.http.services.live.loadbalancer.server.port: "8080"
   # mc-speedrun:
   #   image: itzg/minecraft-server
   #   container_name: mc-speedrun
@@ -79,7 +134,7 @@ services:
   #       funiels
   #       romi1122
   #   volumes:
-  #     - ./minecraft-speedrun:/data
+  #     - ~/docker/minecraft-speedrun:/data
   #   restart: unless-stopped
   # mc-sunlit:
   #   image: itzg/minecraft-server
@@ -96,7 +151,7 @@ services:
   #     MOTD: "Funiels Sunlit Valley Server"
   #     ENABLE_AUTOPAUSE: "FALSE"
   #   volumes:
-  #     - ./minecraft-sunlit:/data
+  #     - ~/docker/minecraft-sunlit:/data
   #   restart: unless-stopped
   # teamspeak:
   #   image: codeberg.org/indogermane/teamspeak6-server-arm:latest  # or :beta6
@@ -106,10 +161,17 @@ services:
   #     - "30033:30033/tcp"  # File transfer
   #     - "10080:10080/tcp"  # Web query (optional)
   #   volumes:
-  #     - ./teamspeak:/data       # full access to server files & database
+  #     - ~/docker/teamspeak:/data       # full access to server files & database
   #   environment:
   #     - TSSERVER_LICENSE_ACCEPTED=accept
 
-networks:
-  coolify:
-    external: true
+volumes:
+  caddy_data:
+  caddy_config:
+  # Fixed names (no project prefix) so backups restore onto them directly.
+  radioguessr-data:
+    name: radioguessr-data
+  tvguessr-data:
+    name: tvguessr-data
+  guessr-shared:
+    name: guessr-shared
