@@ -1,11 +1,11 @@
 <!doctype html>
 <!--
-  Replaces Broadcast Box's bundled frontend (FRONTEND_PATH): every page is just this full-screen
-  player, skinned with Media Chrome (vendor/, see its header for how it was built).
+  live.funiel.com: a full-screen player for the MediaMTX path "stream" (see ../mediamtx.yml),
+  skinned with Media Chrome (vendor/, see its header for how it was built). Served by Caddy.
 
-  The viewer password IS the (secret, non-public) stream key, so nothing can be watched without
-  it. It's read from the URL fragment (live.funiel.com/#<password>, never sent to the server) or
-  asked for once and remembered on the device.
+  Watching needs the viewer password (MediaMTX user "viewer"). It's read from the URL fragment
+  (live.funiel.com/#<password>, never sent to the server) or asked for once and remembered on
+  the device.
 -->
 <html lang="en">
 <head>
@@ -46,7 +46,8 @@
     }
     #unmute svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-    .center { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; z-index: 10; }
+    .center { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 16px; z-index: 10; }
+    .center p { margin: 0; color: #e5484d; }
     form { display: flex; gap: 8px; }
     input, button.plain {
       font: inherit; color: #eee; background: #1a1a1a; border: 1px solid #333;
@@ -83,6 +84,7 @@
   </media-controller>
 
   <div class="center" id="login" hidden>
+    <p id="wrongPassword" hidden>Wrong password</p>
     <form id="loginForm">
       <input id="password" type="password" placeholder="Password" autocomplete="current-password" autofocus>
       <button class="plain">Watch</button>
@@ -90,7 +92,7 @@
   </div>
 
   <div class="center" id="status" hidden>
-    <div>Offline or wrong password<br><button id="changePassword">Change password</button></div>
+    <div>Offline<br><button id="changePassword">Change password</button></div>
   </div>
 
   <script>
@@ -100,6 +102,7 @@
 
     let password = null
     let pc = null
+    let session = null  // the WHEP session's URL, deleted when we hang up
     let retryTimer = null
 
     function storage(fn) { try { return fn(localStorage) } catch { return null } }
@@ -123,23 +126,30 @@
       password = value
       storage((s) => s.setItem(STORAGE_KEY, value))
       $('login').hidden = true
+      $('wrongPassword').hidden = true
       connect()
     }
 
-    $('changePassword').onclick = () => {
+    function askForPassword(wrong) {
       storage((s) => s.removeItem(STORAGE_KEY))
       stop()
       $('status').hidden = true
       $('player').hidden = true
+      $('wrongPassword').hidden = !wrong
       $('password').value = ''
       $('login').hidden = false
       $('password').focus()
     }
 
+    $('changePassword').onclick = () => askForPassword(false)
+
+    const auth = () => ({ Authorization: `Bearer viewer:${password}` })
+
     // ---- playback (WHEP) ----
     function stop() {
       clearTimeout(retryTimer)
       if (pc) { pc.close(); pc = null }
+      if (session) { fetch(session, { method: 'DELETE', headers: auth() }).catch(() => {}); session = null }
     }
 
     function retry() {
@@ -176,12 +186,14 @@
       try {
         const offer = await pc.createOffer()
         await pc.setLocalDescription(offer)
-        const res = await fetch('/api/whep', {
+        const res = await fetch('/stream/whep', {
           method: 'POST',
           body: offer.sdp,
-          headers: { Authorization: `Bearer ${password}`, 'Content-Type': 'application/sdp' },
+          headers: { ...auth(), 'Content-Type': 'application/sdp' },
         })
-        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // offline or wrong password
+        if (res.status === 401 || res.status === 403) return askForPassword(true)
+        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // 404: nobody is streaming
+        if (res.headers.get('Location')) session = new URL(res.headers.get('Location'), location.href)
         await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
       } catch {
         retry()

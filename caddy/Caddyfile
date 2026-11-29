@@ -18,6 +18,18 @@ reddit-scroller.funiel.com {
 	import app reddit-scroller:3000
 }
 
+# The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints.
 live.funiel.com {
-	import app broadcast-box:8080
+	@webrtc path /stream/whip /stream/whip/* /stream/whep /stream/whep/*
+	handle @webrtc {
+		reverse_proxy mediamtx:8889 {
+			# The page asks for the password itself; don't let the browser pop up its own dialog.
+			header_down -WWW-Authenticate
+		}
+	}
+	handle {
+		encode zstd gzip
+		root * /srv/live
+		file_server
+	}
 }

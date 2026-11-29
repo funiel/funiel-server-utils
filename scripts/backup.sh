@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Pull everything that is NOT in git off the VPS into backups/<timestamp>/ on this machine:
-#   - data/ in the server's checkout: Minecraft worlds, configs and plugins, Broadcast Box
-#     stream profiles
+#   - data/ in the server's checkout: Minecraft worlds, configs and plugins
 #   - all Docker volumes (app data, guessr.sqlite, Caddy's certificates)
 #   - the server's own keys: its age key (decrypts secrets/*.sops.env) and its read-only
 #     deploy key for this repo

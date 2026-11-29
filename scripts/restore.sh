@@ -37,7 +37,7 @@ remote "cd $STAGE/volumes && for f in *.tgz; do
   sudo docker run --rm -v \"\$v\":/v -v $STAGE/volumes:/b:ro alpine tar -C /v -xzf \"/b/\$f\"
 done"
 
-echo "==> 4/5 Cloning this repo, restoring data/ (Minecraft worlds, Broadcast Box profiles)"
+echo "==> 4/5 Cloning this repo, restoring data/ (Minecraft worlds)"
 remote "set -e
   ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
   [ -d ~/funiel-server-utils ] || git -c core.sshCommand='ssh -i ~/.ssh/infra_deploy -o IdentitiesOnly=yes' clone -q $REPO_URL ~/funiel-server-utils
@@ -48,7 +48,7 @@ remote "set -e
 echo "==> 5/5 Starting everything that doesn't need a private image"
 # The app images live in ghcr.io and are pulled when the app repos' workflows deploy (see below).
 # sg: the docker group membership from step 2 isn't active in this login yet.
-remote "sg docker -c 'cd ~/funiel-server-utils && mkdir -p .secrets && touch .secrets/guessr.env .secrets/reddit-scroller.env .secrets/curseforge.env && docker compose up -d caddy mc broadcast-box'"
+remote "sg docker -c 'cd ~/funiel-server-utils && mkdir -p .secrets && for f in secrets/*.sops.env; do touch .secrets/\$(basename \$f .sops.env).env; done && sops decrypt secrets/live.sops.env > .secrets/live.env && docker compose up -d caddy mc mediamtx'"
 remote "sudo rm -rf $STAGE"
 
 cat <<'MSG'

@@ -1,6 +1,6 @@
 # laptop: scripts/backup.sh output
 backups/
-# server: state the containers write (Minecraft worlds, stream profiles)
+# server: state the containers write (Minecraft worlds)
 data/
 # server: secrets/*.sops.env decrypted by scripts/deploy.sh
 .secrets/

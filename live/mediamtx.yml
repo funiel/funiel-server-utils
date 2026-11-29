@@ -1,0 +1,45 @@
+# MediaMTX for live.funiel.com: OBS publishes to path "stream" over WHIP, the page in web/ plays
+# it over WHEP. Both go through Caddy; the media itself flows directly on port 50000.
+# Everything except WebRTC is switched off. MediaMTX reloads this file when it changes.
+# Reference: https://github.com/bluenviron/mediamtx/blob/v1.21.4/mediamtx.yml
+
+logLevel: info
+
+# Users. The passwords come from secrets/live.sops.env (MTX_AUTHINTERNALUSERS_<n>_PASS).
+# Clients send "Authorization: Bearer <user>:<pass>", which is what OBS's "Bearer Token" field is.
+authMethod: internal
+authInternalUsers:
+  - user: obs
+    pass: # MTX_AUTHINTERNALUSERS_0_PASS
+    permissions:
+      - action: publish
+        path: stream
+  - user: viewer
+    pass: # MTX_AUTHINTERNALUSERS_1_PASS
+    permissions:
+      - action: read
+        path: stream
+
+webrtc: true
+webrtcAddress: :8889  # WHIP/WHEP over HTTP, reached only through Caddy
+webrtcAllowOrigins: ["https://live.funiel.com"]
+webrtcTrustedProxies: ["172.16.0.0/12"]  # Caddy, on the compose network: log real client IPs
+# Media: one UDP and one TCP port (for viewers whose network blocks UDP), published by compose.
+webrtcLocalUDPAddress: :50000
+webrtcLocalTCPAddress: :50000
+# The container's own IPs mean nothing outside; tell clients the server's public one.
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: [138.2.155.229]
+
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+api: false
+metrics: false
+pprof: false
+playback: false
+
+paths:
+  stream: {}  # the only path; publishing anywhere else is refused

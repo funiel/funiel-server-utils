@@ -22,6 +22,10 @@ jobs:
           docker compose config --quiet
       - name: Check Caddyfile
         run: docker run --rm -v "$PWD/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+      - name: Check MediaMTX config
+        run: |
+          image=$(docker compose config --images | grep mediamtx)
+          docker run --rm -v "$PWD/live:/etc/mediamtx:ro" "$image" --validate-conf=/etc/mediamtx/mediamtx.yml
 
   deploy:
     needs: validate

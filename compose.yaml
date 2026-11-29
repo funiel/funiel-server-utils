@@ -29,6 +29,7 @@ services:
     volumes:
       # The directory, not the file: git replaces the file on pull and a file mount would go stale.
       - ./caddy:/etc/caddy:ro
+      - ./live/web:/srv/live:ro  # the live.funiel.com player page
       - caddy-data:/data  # certificates
       - caddy-config:/config
 
@@ -88,30 +89,20 @@ services:
     volumes:
       - ./data/minecraft:/data
     restart: unless-stopped
-  broadcast-box:
-    image: seaduboi/broadcast-box:v2.1.1
-    container_name: broadcast-box
+  # live.funiel.com: OBS -> WHIP -> MediaMTX -> WHEP -> browser. Config: live/mediamtx.yml,
+  # the page (served by Caddy): live/web.
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.4
+    container_name: mediamtx
     restart: unless-stopped
     ports:
-      - "50000:50000/udp"  # WebRTC (UDP_MUX_PORT), OBS in + viewers out
-      - "50000:50000/tcp"  # WebRTC over TCP for UDP-blocked viewers
-    environment:
-      NAT_1_TO_1_IP: "138.2.155.229"
-      # IPv4 only (the container has no routable IPv6; binding its link-local address fails).
-      # tcp4 must be listed or TCP_MUX_ADDRESS is never used.
-      NETWORK_TYPES: "udp4|tcp4"
-      UDP_MUX_PORT: "50000"
-      TCP_MUX_ADDRESS: ":50000"
-      NETWORK_TEST_ON_START: "false"  # would exit if the public UDP check fails
-      STREAM_PROFILE_PATH: /profiles
-      STREAM_PROFILE_POLICY: RESERVED  # only reserved stream keys + their token may publish
-      # The stream key doubles as the viewer password (see broadcast-box/web/index.html),
-      # so never list streams publicly.
-      DISABLE_STATUS: "true"
-      FRONTEND_PATH: /web  # our player-only page instead of the bundled UI (no /admin, /publish)
+      - "50000:50000/udp"  # WebRTC media, OBS in + viewers out
+      - "50000:50000/tcp"  # the same over TCP, for networks that block UDP
+    env_file: .secrets/live.env  # the obs and viewer passwords
     volumes:
-      - ./data/broadcast-box:/profiles  # reserved stream keys + bearer tokens
-      - ./broadcast-box/web:/web:ro
+      - ./live:/etc/mediamtx:ro  # the directory, so edits reach the running server
+    working_dir: /etc/mediamtx
+    command: ["./mediamtx.yml"]
   # mc-speedrun:
   #   image: itzg/minecraft-server
   #   container_name: mc-speedrun
