@@ -23,7 +23,8 @@ authInternalUsers:
 webrtc: true
 webrtcAddress: :8889  # WHIP/WHEP over HTTP, reached only through Caddy
 webrtcAllowOrigins: ["https://live.funiel.com"]
-webrtcTrustedProxies: ["172.16.0.0/12"]  # Caddy, on the compose network: log real client IPs
+# Caddy, on the compose network (only it can reach :8889): log real client IPs.
+webrtcTrustedProxies: ["10.0.0.0/8", "172.16.0.0/12"]
 # Media: one UDP and one TCP port (for viewers whose network blocks UDP), published by compose.
 webrtcLocalUDPAddress: :50000
 webrtcLocalTCPAddress: :50000
