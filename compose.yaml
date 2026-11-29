@@ -86,9 +86,14 @@ services:
       VIEW_DISTANCE: "16"
       ENABLE_AUTOPAUSE: "TRUE"
       AUTOPAUSE_TIMEOUT_EST: "600"
+      # Autopause freezes the process; on resume, one "tick" seems to have lasted minutes and the
+      # watchdogs restart the server. Turn both off: vanilla's, and Paper's own.
+      MAX_TICK_TIME: "-1"
+      JVM_DD_OPTS: "disable.watchdog:true"
     volumes:
       - ./data/minecraft:/data
     restart: unless-stopped
+    stop_grace_period: 2m  # time to save the world
   # live.funiel.com: OBS -> WHIP -> MediaMTX -> WHEP -> browser. Config: live/mediamtx.yml,
   # the page (served by Caddy): live/web.
   mediamtx:
