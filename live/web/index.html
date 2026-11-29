@@ -1,122 +1,283 @@
 <!doctype html>
 <!--
   live.funiel.com: a full-screen player for the MediaMTX path "stream" (see ../mediamtx.yml),
-  skinned with Media Chrome (vendor/, see its header for how it was built). Served by Caddy.
+  served by Caddy. One file, no dependencies.
 
   Watching needs the viewer password (MediaMTX user "viewer"). It's read from the URL fragment
   (live.funiel.com/#<password>, never sent to the server) or asked for once and remembered on
   the device.
+
+  URL options: ?stats shows a latency overlay, ?noaudio plays video only (no lip-sync delay).
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>live</title>
-  <script type="module" src="/vendor/media-chrome-4.19.5.min.js"></script>
+  <meta name="theme-color" content="#000000">
+  <title>funiel live</title>
   <style>
-    :root { color-scheme: dark; font: 15px/1.4 system-ui, -apple-system, sans-serif; }
-    html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
+    :root {
+      color-scheme: dark;
+      --bg: #000;
+      --surface: #141414;
+      --line: #2a2a2a;
+      --text: #ededed;
+      --muted: #8a8a8a;
+      --live: #e5484d;
+      --radius: 10px;
+      --edge: max(16px, env(safe-area-inset-left));
+      --edge-r: max(16px, env(safe-area-inset-right));
+      --edge-b: max(12px, env(safe-area-inset-bottom));
+      --edge-t: max(14px, env(safe-area-inset-top));
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+    button { font: inherit; color: inherit; }
+    svg { display: block; }
     [hidden] { display: none !important; }
 
-    media-controller {
-      width: 100vw; height: 100vh; height: 100dvh; display: block;
-      --media-primary-color: #fff;
-      --media-control-background: transparent;
-      --media-control-hover-background: rgba(255, 255, 255, .12);
-      --media-range-track-background: rgba(255, 255, 255, .25);
-      --media-font-family: inherit;
+    /* ---- states: body[data-state] is one of login, connecting, live, offline, unsupported ---- */
+    .screen { display: none; }
+    body[data-state="login"] #login,
+    body[data-state="offline"] #offline,
+    body[data-state="unsupported"] #unsupported { display: grid; }
+    body:not([data-state="live"]) video,
+    body:not([data-state="live"]) .chrome,
+    body:not([data-state="live"]) #unmute { visibility: hidden; }
+    body[data-state="connecting"] #spinner { display: block; }
+
+    /* ---- stage: the video and everything drawn over it ---- */
+    #stage { position: fixed; inset: 0; background: var(--bg); user-select: none; -webkit-user-select: none; }
+    #stage:not(.awake) { cursor: none; }
+    video { width: 100%; height: 100%; object-fit: contain; background: var(--bg); }
+
+    .chrome { transition: opacity .25s ease; }
+    #stage:not(.awake) .chrome { opacity: 0; pointer-events: none; }
+
+    .top {
+      position: absolute; top: 0; left: 0; right: 0;
+      padding: var(--edge-t) var(--edge-r) 40px var(--edge);
+      background: linear-gradient(rgba(0, 0, 0, .55), transparent);
+      display: flex; align-items: center; gap: 10px;
     }
-    media-controller video { width: 100%; height: 100%; object-fit: contain; background: #000; }
-    media-control-bar {
-      width: 100%;
-      padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 4px 10px 4px 9px; border-radius: 6px;
+      background: var(--live); color: #fff;
+      font-size: 12px; font-weight: 650; letter-spacing: .04em;
+    }
+    .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .brand { font-size: 14px; color: rgba(255, 255, 255, .75); }
+
+    .controls {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      padding: 48px var(--edge-r) var(--edge-b) var(--edge);
       background: linear-gradient(transparent, rgba(0, 0, 0, .7));
-      box-sizing: border-box;
+      display: flex; align-items: center; gap: 4px;
     }
-    media-control-bar > * { padding: 12px 10px; }
-    media-live-button { --media-live-button-icon-color: #e5484d; }
-    .spacer { flex: 1; }
+    .controls .spacer { flex: 1; }
+    .icon {
+      width: 44px; height: 44px; display: grid; place-items: center;
+      border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    }
+    .icon:hover { background: rgba(255, 255, 255, .1); }
+    .icon:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+    .icon svg { width: 22px; height: 22px; }
+    .icon [data-when] { display: none; }
+    #playBtn[data-paused="true"] [data-when="paused"],
+    #playBtn[data-paused="false"] [data-when="playing"],
+    #muteBtn[data-muted="true"] [data-when="muted"],
+    #muteBtn[data-muted="false"] [data-when="sound"],
+    #fsBtn[data-fs="true"] [data-when="fs"],
+    #fsBtn[data-fs="false"] [data-when="windowed"] { display: block; }
 
-    /* Big unmute prompt: browsers only autoplay muted, and it's easy to miss on a phone. */
+    #volume {
+      -webkit-appearance: none; appearance: none; width: 88px; height: 44px; margin: 0 6px 0 2px;
+      background: transparent; cursor: pointer;
+      --fill: 100%;
+    }
+    #volume::-webkit-slider-runnable-track {
+      height: 4px; border-radius: 2px;
+      background: linear-gradient(to right, #fff var(--fill), rgba(255, 255, 255, .25) var(--fill));
+    }
+    #volume::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
+    #volume::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+    #volume::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; border: 0;
+    }
+    #volume::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 0; }
+    @media (hover: none) { #volume { display: none; } }  /* phones: hardware buttons set volume */
+
     #unmute {
-      font: inherit; font-size: 16px; color: #fff; cursor: pointer;
+      position: absolute; left: 50%; bottom: calc(var(--edge-b) + 72px); transform: translateX(-50%);
       display: flex; align-items: center; gap: 8px;
-      padding: 12px 20px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .65);
+      padding: 10px 18px 10px 14px; border: 0; border-radius: 999px;
+      background: rgba(20, 20, 20, .85); color: #fff; cursor: pointer; font-size: 15px;
     }
-    #unmute svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    #unmute:hover { background: rgba(40, 40, 40, .9); }
+    #unmute svg { width: 20px; height: 20px; }
 
-    .center { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 16px; z-index: 10; }
-    .center p { margin: 0; color: #e5484d; }
-    form { display: flex; gap: 8px; }
-    input, button.plain {
-      font: inherit; color: #eee; background: #1a1a1a; border: 1px solid #333;
-      border-radius: 8px; padding: 10px 14px;
+    #spinner {
+      display: none; position: fixed; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px;
+      border: 2px solid rgba(255, 255, 255, .15); border-top-color: rgba(255, 255, 255, .7); border-radius: 50%;
+      animation: spin .8s linear infinite;
     }
-    input { width: min(60vw, 260px); }
-    button.plain { cursor: pointer; }
-    button.plain:hover { background: #262626; }
-    #status { color: #777; font-size: 14px; pointer-events: none; }
-    #status button { all: unset; cursor: pointer; text-decoration: underline; margin-top: 8px; display: inline-block; pointer-events: auto; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---- full-page screens ---- */
+    .screen {
+      position: fixed; inset: 0; z-index: 5; place-content: center;
+      padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge);
+    }
+    .panel { width: min(100vw - 32px, 340px); }
+    .panel .brand { display: block; margin-bottom: 28px; color: var(--muted); }
+    .panel h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+    .panel p { margin: 0; color: var(--muted); }
+    .panel .actions { margin-top: 28px; }
+    .link {
+      padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+      text-decoration: underline; text-underline-offset: 3px; font-size: 14px;
+    }
+    .link:hover { color: var(--text); }
+
+    .offline-dot {
+      display: inline-flex; align-items: center; gap: 7px; margin-bottom: 14px;
+      font-size: 12px; font-weight: 650; letter-spacing: .04em; color: var(--muted);
+    }
+    .offline-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #555; }
+
+    form { display: grid; gap: 10px; margin-top: 22px; }
+    input {
+      font: inherit; color: var(--text); width: 100%;
+      padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+    }
+    input:focus { outline: none; border-color: #555; }
+    input[aria-invalid="true"] { border-color: var(--live); }
+    .primary {
+      padding: 12px 14px; border: 0; border-radius: var(--radius);
+      background: var(--text); color: #000; font-weight: 600; cursor: pointer;
+    }
+    .primary:hover { background: #fff; }
+    #loginError { min-height: 1.45em; color: var(--live); font-size: 14px; }
+
+    @media (prefers-reduced-motion: reduce) { .chrome { transition: none; } #spinner { animation-duration: 2.4s; } }
   </style>
 </head>
-<body>
-  <media-controller id="player" defaultstreamtype="live" autohide="2" hidden>
-    <video slot="media" id="video" autoplay playsinline muted></video>
+<body data-state="connecting">
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
 
-    <media-loading-indicator slot="centered-chrome" noautohide></media-loading-indicator>
-    <div slot="centered-chrome" noautohide>
-      <button id="unmute" hidden>
-        <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
-        Tap for sound
-      </button>
+    <div class="chrome top">
+      <span class="pill">LIVE</span>
+      <span class="brand">funiel</span>
     </div>
 
-    <media-control-bar>
-      <media-play-button></media-play-button>
-      <media-mute-button></media-mute-button>
-      <media-volume-range></media-volume-range>
-      <media-live-button></media-live-button>
+    <button id="unmute" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
+      Tap for sound
+    </button>
+
+    <div class="chrome controls">
+      <button class="icon" id="playBtn" data-paused="false" aria-label="Play / pause (k)">
+        <svg data-when="playing" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        <svg data-when="paused" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+      </button>
+      <button class="icon" id="muteBtn" data-muted="true" aria-label="Mute / unmute (m)">
+        <svg data-when="sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        <svg data-when="muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
+      </button>
+      <input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
       <span class="spacer"></span>
-      <media-pip-button></media-pip-button>
-      <media-fullscreen-button></media-fullscreen-button>
-    </media-control-bar>
-  </media-controller>
-
-  <div class="center" id="login" hidden>
-    <p id="wrongPassword" hidden>Wrong password</p>
-    <form id="loginForm">
-      <input id="password" type="password" placeholder="Password" autocomplete="current-password" autofocus>
-      <button class="plain">Watch</button>
-    </form>
+      <button class="icon" id="pipBtn" aria-label="Picture in picture" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="icon" id="fsBtn" data-fs="false" aria-label="Fullscreen (f)">
+        <svg data-when="windowed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/></svg>
+        <svg data-when="fs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4v4H4M20 8h-4V4M16 20v-4h4M4 16h4v4"/></svg>
+      </button>
+    </div>
   </div>
 
-  <div class="center" id="status" hidden>
-    <div>Offline<br><button id="changePassword">Change password</button></div>
-  </div>
+  <div id="spinner" role="status" aria-label="Connecting"></div>
+
+  <section class="screen" id="login">
+    <div class="panel">
+      <span class="brand">funiel live</span>
+      <h1>Enter the password</h1>
+      <p>You only need to do this once on this device.</p>
+      <form id="loginForm">
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password" aria-describedby="loginError">
+        <button class="primary">Watch</button>
+        <div id="loginError" role="alert"></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="screen" id="offline">
+    <div class="panel">
+      <span class="brand">funiel live</span>
+      <span class="offline-dot">OFFLINE</span>
+      <h1>Not live right now</h1>
+      <p>Keep this page open: the stream starts here on its own when it goes live.</p>
+      <div class="actions"><button class="link" data-action="change-password">Use a different password</button></div>
+    </div>
+  </section>
+
+  <section class="screen" id="unsupported">
+    <div class="panel">
+      <span class="brand">funiel live</span>
+      <span class="offline-dot">CAN'T PLAY</span>
+      <h1>This browser can't play the stream</h1>
+      <p>It's live, but in a video format this browser doesn't support. It may work in another browser, or once the stream switches to H.264.</p>
+      <div class="actions"><button class="link" data-action="change-password">Use a different password</button></div>
+    </div>
+  </section>
 
   <script>
     const $ = (id) => document.getElementById(id)
+    const params = new URLSearchParams(location.search)
     const video = $('video')
-    const STORAGE_KEY = 'live-password'
+    const stage = $('stage')
+    const PASSWORD_KEY = 'live-password'
+    const VOLUME_KEY = 'live-volume'
+
+    const store = {
+      get: (k) => { try { return localStorage.getItem(k) } catch { return null } },
+      set: (k, v) => { try { localStorage.setItem(k, v) } catch {} },
+      del: (k) => { try { localStorage.removeItem(k) } catch {} },
+    }
 
     let password = null
     let pc = null
     let session = null  // the WHEP session's URL, deleted when we hang up
     let retryTimer = null
 
-    function storage(fn) { try { return fn(localStorage) } catch { return null } }
+    const setState = (state) => { document.body.dataset.state = state }
+    const state = () => document.body.dataset.state
 
     // ---- password ----
     function start() {
       const fromHash = decodeURIComponent(location.hash.slice(1))
       if (fromHash) {
-        storage((s) => s.setItem(STORAGE_KEY, fromHash))
-        history.replaceState(null, '', location.pathname)  // keep it out of the address bar
+        store.set(PASSWORD_KEY, fromHash)
+        history.replaceState(null, '', location.pathname + location.search)  // keep it out of the address bar
       }
-      password = fromHash || storage((s) => s.getItem(STORAGE_KEY))
+      password = fromHash || store.get(PASSWORD_KEY)
       if (password) connect()
-      else $('login').hidden = false
+      else askForPassword(false)
+    }
+
+    function askForPassword(wrong) {
+      stop()
+      store.del(PASSWORD_KEY)
+      setState('login')
+      $('password').value = ''
+      $('password').setAttribute('aria-invalid', wrong)
+      $('loginError').textContent = wrong ? 'That password didn’t work.' : ''
+      $('password').focus()
     }
 
     $('loginForm').onsubmit = (e) => {
@@ -124,24 +285,11 @@
       const value = $('password').value.trim()
       if (!value) return
       password = value
-      storage((s) => s.setItem(STORAGE_KEY, value))
-      $('login').hidden = true
-      $('wrongPassword').hidden = true
+      store.set(PASSWORD_KEY, value)
       connect()
     }
 
-    function askForPassword(wrong) {
-      storage((s) => s.removeItem(STORAGE_KEY))
-      stop()
-      $('status').hidden = true
-      $('player').hidden = true
-      $('wrongPassword').hidden = !wrong
-      $('password').value = ''
-      $('login').hidden = false
-      $('password').focus()
-    }
-
-    $('changePassword').onclick = () => askForPassword(false)
+    document.querySelectorAll('[data-action="change-password"]').forEach((b) => { b.onclick = () => askForPassword(false) })
 
     const auth = () => ({ Authorization: `Bearer viewer:${password}` })
 
@@ -149,21 +297,25 @@
     function stop() {
       clearTimeout(retryTimer)
       if (pc) { pc.close(); pc = null }
-      if (session) { fetch(session, { method: 'DELETE', headers: auth() }).catch(() => {}); session = null }
+      if (session) { fetch(session, { method: 'DELETE', headers: auth(), keepalive: true }).catch(() => {}); session = null }
     }
 
-    function retry() {
+    // Try again later, showing `screen` meanwhile. The next attempt keeps that screen up instead of
+    // flashing the spinner, so an offline page just quietly turns into the stream.
+    function retryLater(screen, ms) {
       stop()
-      $('player').hidden = true
-      $('status').hidden = false
-      retryTimer = setTimeout(connect, 3000)
+      setState(screen)
+      retryTimer = setTimeout(connect, ms)
     }
 
     async function connect() {
       stop()
+      if (!['offline', 'unsupported'].includes(state())) setState('connecting')
+
       pc = new RTCPeerConnection()
+      const thisPc = pc
       // ?noaudio: video only, so the browser has no audio to hold video back for (lip sync).
-      if (!new URLSearchParams(location.search).has('noaudio')) pc.addTransceiver('audio', { direction: 'recvonly' })
+      if (!params.has('noaudio')) pc.addTransceiver('audio', { direction: 'recvonly' })
       pc.addTransceiver('video', { direction: 'recvonly' })
       // Ask for the smallest playback buffer WebRTC will allow (it still grows on a jittery
       // connection). Chromium-only for now; other browsers ignore it.
@@ -173,39 +325,152 @@
       }
       pc.ontrack = (e) => { video.srcObject = e.streams[0] }
       pc.oniceconnectionstatechange = () => {
-        const state = pc?.iceConnectionState
-        if (state === 'connected' || state === 'completed') {
-          $('status').hidden = true
-          $('player').hidden = false
+        if (pc !== thisPc) return
+        const ice = pc.iceConnectionState
+        if (ice === 'connected' || ice === 'completed') {
+          setState('live')
           video.play().catch(() => {})
-        } else if (['failed', 'disconnected', 'closed'].includes(state)) {
-          retry()
+          wake()
+        } else if (ice === 'failed' || ice === 'disconnected' || ice === 'closed') {
+          retryLater('offline', 3000)
         }
       }
 
       try {
-        const offer = await pc.createOffer()
-        await pc.setLocalDescription(offer)
+        await pc.setLocalDescription(await pc.createOffer())
         const res = await fetch('/stream/whep', {
           method: 'POST',
-          body: offer.sdp,
+          body: pc.localDescription.sdp,
           headers: { ...auth(), 'Content-Type': 'application/sdp' },
         })
+        if (pc !== thisPc) return
         if (res.status === 401 || res.status === 403) return askForPassword(true)
-        if (!res.ok) throw new Error(`WHEP ${res.status}`)  // 404: nobody is streaming
-        if (res.headers.get('Location')) session = new URL(res.headers.get('Location'), location.href)
+        if (!res.ok) {
+          const body = await res.text().catch(() => '')
+          // 400 "codecs not supported by client": live, but nothing this browser can decode.
+          if (res.status === 400 && body.includes('codecs')) return retryLater('unsupported', 10000)
+          return retryLater('offline', 3000)  // 404: nobody is streaming
+        }
+        const location_ = res.headers.get('Location')
+        if (location_) session = new URL(location_, location.href)
         await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
       } catch {
-        retry()
+        if (pc === thisPc) retryLater('offline', 3000)
       }
     }
 
+    // ---- controls ----
+    const playBtn = $('playBtn'), muteBtn = $('muteBtn'), fsBtn = $('fsBtn'), pipBtn = $('pipBtn'), volume = $('volume')
+
+    function togglePlay() { video.paused ? video.play().catch(() => {}) : video.pause() }
+    function toggleMute() {
+      if (video.muted || video.volume === 0) {
+        video.muted = false
+        if (video.volume === 0) video.volume = 1
+      } else {
+        video.muted = true
+      }
+    }
+
+    const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement
+    function toggleFullscreen() {
+      if (fullscreenElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+      else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {})
+      else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen()
+      else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen()  // iPhone: video only
+    }
+
+    function syncControls() {
+      playBtn.dataset.paused = video.paused
+      const silent = video.muted || video.volume === 0
+      muteBtn.dataset.muted = silent
+      volume.value = silent ? 0 : video.volume
+      volume.style.setProperty('--fill', `${volume.value * 100}%`)
+      $('unmute').hidden = !video.muted
+      fsBtn.dataset.fs = !!fullscreenElement()
+      if (video.paused) wake()
+    }
+
+    playBtn.onclick = togglePlay
+    muteBtn.onclick = toggleMute
+    fsBtn.onclick = toggleFullscreen
+    volume.oninput = () => {
+      video.volume = Number(volume.value)
+      video.muted = video.volume === 0
+      store.set(VOLUME_KEY, video.volume)
+    }
+    $('unmute').onclick = (e) => {
+      e.stopPropagation()  // don't let the tap also count as a tap on the video
+      video.muted = false
+      if (video.volume === 0) video.volume = 1
+      video.play().catch(() => {})
+    }
+
+    if (document.pictureInPictureEnabled) {
+      pipBtn.hidden = false
+      pipBtn.onclick = () => {
+        if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {})
+        else video.requestPictureInPicture().catch(() => {})
+      }
+    }
+
+    for (const ev of ['play', 'pause', 'volumechange']) video.addEventListener(ev, syncControls)
+    document.addEventListener('fullscreenchange', syncControls)
+    document.addEventListener('webkitfullscreenchange', syncControls)
+
+    const savedVolume = Number(store.get(VOLUME_KEY))
+    if (store.get(VOLUME_KEY) !== null && savedVolume >= 0 && savedVolume <= 1) video.volume = savedVolume
+
+    // ---- auto-hide: controls fade out after a moment of no activity, unless paused or in use ----
+    let hideTimer = null
+    let overControls = false
+    function wake() {
+      stage.classList.add('awake')
+      clearTimeout(hideTimer)
+      hideTimer = setTimeout(() => {
+        if (!video.paused && !overControls) stage.classList.remove('awake')
+      }, 2500)
+    }
+    for (const el of document.querySelectorAll('.chrome')) {
+      el.addEventListener('pointerenter', () => { overControls = true })
+      el.addEventListener('pointerleave', () => { overControls = false; wake() })
+    }
+    stage.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') wake() })
+
+    // Mouse: click plays/pauses, double-click toggles fullscreen. Touch: tap shows/hides controls.
+    let lastPointer = 'mouse'
+    stage.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType })
+    stage.addEventListener('click', (e) => {
+      if (state() !== 'live' || e.target.closest('.controls, #unmute')) return
+      if (lastPointer === 'mouse') { togglePlay(); wake() }
+      else if (stage.classList.contains('awake') && !video.paused) stage.classList.remove('awake')
+      else wake()
+    })
+    stage.addEventListener('dblclick', (e) => {
+      if (state() === 'live' && lastPointer === 'mouse' && !e.target.closest('.controls')) toggleFullscreen()
+    })
+
+    document.addEventListener('keydown', (e) => {
+      if (state() !== 'live' || e.target.matches('input:not([type="range"])') || e.metaKey || e.ctrlKey || e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === ' ' || key === 'k') { e.preventDefault(); togglePlay() }
+      else if (key === 'm') toggleMute()
+      else if (key === 'f') toggleFullscreen()
+      else if (key === 'arrowup' || key === 'arrowdown') {
+        e.preventDefault()
+        video.volume = Math.min(1, Math.max(0, video.volume + (key === 'arrowup' ? .1 : -.1)))
+        video.muted = video.volume === 0
+        store.set(VOLUME_KEY, video.volume)
+      } else return
+      wake()
+    })
+
     // ---- stats overlay (open with ?stats) ----
     // Per-second averages from WebRTC getStats: how long frames wait in the jitter buffer,
-    // receive→decoded processing time, decode time, network RTT.
-    if (new URLSearchParams(location.search).has('stats')) {
+    // receive->decoded processing time, decode time, network RTT.
+    if (params.has('stats')) {
       const box = document.createElement('pre')
-      box.style.cssText = 'position:fixed;top:8px;left:8px;z-index:20;margin:0;padding:8px 10px;' +
+      box.style.cssText = 'position:fixed;top:56px;left:16px;z-index:20;margin:0;padding:8px 10px;' +
         'background:rgba(0,0,0,.7);color:#9f9;font:12px/1.4 ui-monospace,monospace;border-radius:6px;pointer-events:none'
       document.body.append(box)
       let prev = {}
@@ -242,16 +507,8 @@
       }, 1000)
     }
 
-    // ---- unmute prompt ----
-    const syncUnmute = () => { $('unmute').hidden = !video.muted }
-    video.addEventListener('volumechange', syncUnmute)
-    $('unmute').onclick = (e) => {
-      e.stopPropagation()  // don't let the tap also toggle play/pause
-      video.muted = false
-      video.play().catch(() => {})
-    }
-
-    syncUnmute()
+    window.addEventListener('pagehide', stop)
+    syncControls()
     start()
   </script>
 </body>

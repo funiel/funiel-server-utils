@@ -140,12 +140,15 @@ Low-latency streaming: OBS publishes over WHIP to [MediaMTX](https://github.com/
 viewers watch at `https://live.funiel.com`. Config: [`live/mediamtx.yml`](live/mediamtx.yml)
 (everything but WebRTC is off; MediaMTX reloads it when it changes).
 
-The page, [`live/web/index.html`](live/web/index.html), is a full-screen player skinned with
-[Media Chrome](https://github.com/muxinc/media-chrome) (vendored as one bundled file in
-`live/web/vendor/`; play/pause, mute, volume, LIVE, picture-in-picture, fullscreen, keyboard
-shortcuts, plus a "Tap for sound" button since autoplay must start muted). Caddy serves it and
-passes `/stream/whip` and `/stream/whep` through to MediaMTX. `?stats` shows a latency overlay,
-`?noaudio` plays video only.
+The page, [`live/web/index.html`](live/web/index.html), is one self-contained file: a
+full-screen player with its own controls (play/pause, mute and volume, picture-in-picture,
+fullscreen; keys `k`/space, `m`, `f`, arrows), a "Tap for sound" button since autoplay must start
+muted, and screens for the password, offline, and a stream this browser can't decode. Caddy serves
+it and passes `/stream/whip` and `/stream/whep` through to MediaMTX. `?stats` shows a latency
+overlay, `?noaudio` plays video only.
+
+**OBS must send H.264** (Settings → Output → Streaming → Video Encoder): MediaMTX relays the video
+as-is, and most browsers can't play H.265 or AV1 over WebRTC.
 
 **Two passwords**, both in `secrets/live.sops.env`:
 
