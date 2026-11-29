@@ -22,7 +22,11 @@
 # Every site: Cloudflare only, plus security headers (the `?` ones only if the app sets none).
 (site) {
 	import cloudflare_ips @direct not remote_ip
-	abort @direct
+	# A handle (not a bare abort), so it also wins over a site's own handle blocks: Caddy runs
+	# those before abort, and among handles this one comes first.
+	handle @direct {
+		abort
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000"
