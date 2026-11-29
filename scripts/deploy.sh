@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs ON the VPS, from the checkout in ~/funiel-server-utils: bring the server in line with git.
 #
-#   deploy.sh                    pull this repo, decrypt secrets, `docker compose up -d` everything
+#   deploy.sh                    pull this repo, decrypt secrets, pull the public images (Caddy,
+#                                MediaMTX, Minecraft), `docker compose up -d` everything
 #   deploy.sh <service>...       same, but pull a new image for these services and restart only them.
 #                                A registry token for ghcr.io is read from stdin (the app repos'
 #                                workflows pipe in their GITHUB_TOKEN); without one, no pull.
@@ -47,8 +48,20 @@ main() {
     mv ".secrets/$name.env.tmp" ".secrets/$name.env"
   done
 
+  # Wait for containers to come up healthy, so a broken deploy fails (and CI shows it).
+  local up=(docker compose up -d --wait --wait-timeout 180)
+
   if [ $# -eq 0 ]; then
-    docker compose up -d --remove-orphans
+    # Public images float (caddy:2, mediamtx:1, minecraft latest): pull them so fixes arrive.
+    # The app images are private and only pulled with the token their own workflows send.
+    local public
+    public="$(docker compose config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+print(" ".join(n for n, s in services.items() if not s["image"].startswith("ghcr.io/")))')"
+    # shellcheck disable=SC2086  # a list of service names
+    docker compose pull --quiet $public
+    "${up[@]}" --remove-orphans
     # Caddy only reads its config at start; a no-op if nothing changed.
     docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
   else
@@ -61,7 +74,7 @@ main() {
     else
       echo "    (no registry token on stdin: not pulling, using the images already here)"
     fi
-    docker compose up -d "$@"
+    "${up[@]}" "$@"
   fi
 
   docker image prune -f >/dev/null  # the images that just lost their tag

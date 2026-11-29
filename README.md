@@ -140,7 +140,7 @@ Low-latency streaming: OBS publishes over WHIP to [MediaMTX](https://github.com/
 viewers watch at `https://live.funiel.com`. Config: [`live/mediamtx.yml`](live/mediamtx.yml)
 (everything but WebRTC is off; MediaMTX reloads it when it changes).
 
-The page, [`live/web/index.html`](live/web/index.html), is one self-contained file: a
+The page, [`live/web/index.html`](live/web/index.html) with its script in `app.js`, is a
 full-screen player with its own controls (play/pause, mute and volume, picture-in-picture,
 fullscreen; keys `k`/space, `m`, `f`, arrows), a "Tap for sound" button since autoplay must start
 muted, and screens for the password, offline, and a stream this browser can't decode. Caddy serves
@@ -167,6 +167,28 @@ Bearer Token `obs:<obs password>`. To see the password:
 ```sh
 sops decrypt secrets/live.sops.env
 ```
+
+## Hardening
+
+- **Containers** (`x-hardened` in `compose.yaml`): no Linux capabilities (Caddy keeps the one for
+  ports 80/443), `no-new-privileges`, read-only filesystems, memory limits. The apps and MediaMTX
+  run as uid 1000, not root; the app volumes are owned by it. Minecraft is left as is: its image
+  starts as root and switches user itself, and autopause needs raw network access.
+- **Healthchecks** on the apps and Caddy. Deploys wait for them (`up --wait`), so a container
+  that doesn't come up healthy fails the workflow.
+- **Images float** (`caddy:2`, `mediamtx:1`, Minecraft and the apps on `latest`), so fixes come
+  with the next pull: every full deploy pulls the public images, and the Deploy workflow also runs
+  every Monday 04:00 UTC for that. The apps' base image (`oven/bun:1`) updates when an app is
+  rebuilt, i.e. on its next push.
+- **Cloudflare only:** all four sites are proxied by Cloudflare. Caddy drops connections from
+  anywhere else, takes the visitor's IP from `CF-Connecting-IP` and passes it to the apps as
+  `X-Forwarded-For`. Cloudflare's ranges are in the Caddyfile; they change rarely, but check
+  https://www.cloudflare.com/ips/ now and then. Minecraft and WebRTC (port 50000) don't go through
+  Cloudflare, so the server's IP isn't secret; this is about not letting anyone bypass Cloudflare
+  for the websites.
+- **Headers:** HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options` everywhere (the last two only
+  where the app sets none), and a strict Content-Security-Policy on live.funiel.com (which is why
+  its script is a separate `app.js`).
 
 ## Notes
 

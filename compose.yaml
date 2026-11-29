@@ -5,8 +5,30 @@
 # secrets/*.sops.env, which deploy.sh decrypts into .secrets/.
 name: server
 
-x-app: &app
+# Images use floating tags (latest, or the major version where a new major would need config
+# changes), so security fixes arrive with the next pull. deploy.sh pulls the public ones on every
+# full deploy, and the Deploy workflow runs weekly to do that even without a push.
+
+# Hardening shared by every service that can take it (Minecraft can't: its image starts as root
+# and switches user itself, and autopause needs raw network access).
+x-hardened: &hardened
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+
+# The Nuxt apps: run as the image's unprivileged "bun" user, and report healthy once they answer.
+x-app: &app
+  <<: *hardened
+  user: "1000:1000"  # bun; the data volumes are owned by it
+  mem_limit: 1g
+  healthcheck:
+    test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/', {redirect: 'manual'}).then(r => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"]
+    interval: 30s
+    timeout: 5s
+    start_period: 30s
+    retries: 3
 
 x-guessr-env: &guessr-env
   NUXT_AUTH_TRUSTED_ORIGINS: https://radioguessr.funiel.com,https://tvguessr.funiel.com
@@ -19,9 +41,16 @@ x-guessr-env: &guessr-env
 
 services:
   caddy:
+    <<: *hardened
     image: caddy:2
     container_name: caddy
-    restart: unless-stopped
+    cap_add: [NET_BIND_SERVICE]  # ports 80/443
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]  # admin API, container-local
+      interval: 30s
+      timeout: 5s
+      retries: 3
     ports:
       - "80:80"
       - "443:443"
@@ -94,12 +123,15 @@ services:
       - ./data/minecraft:/data
     restart: unless-stopped
     stop_grace_period: 2m  # time to save the world
+    mem_limit: 10g  # 8G heap + JVM overhead
   # live.funiel.com: OBS -> WHIP -> MediaMTX -> WHEP -> browser. Config: live/mediamtx.yml,
   # the page (served by Caddy): live/web.
   mediamtx:
-    image: bluenviron/mediamtx:1.21.4
+    <<: *hardened
+    image: bluenviron/mediamtx:1
     container_name: mediamtx
-    restart: unless-stopped
+    user: "1000:1000"  # needs no privileges at all: ports above 1024, writes nothing
+    mem_limit: 512m
     ports:
       - "50000:50000/udp"  # WebRTC media, OBS in + viewers out
       - "50000:50000/tcp"  # the same over TCP, for networks that block UDP

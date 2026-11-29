@@ -1,9 +1,43 @@
 # One block per site. Caddy gets and renews the certificates and redirects HTTP to HTTPS itself.
 # Upstreams are compose service names (see ../compose.yaml).
+#
+# Every site is proxied by Cloudflare (orange cloud), so requests arrive from Cloudflare's
+# addresses: Caddy takes the visitor's from CF-Connecting-IP, passes it on as X-Forwarded-For,
+# and drops connections that don't come from Cloudflare at all (someone hitting the server's IP
+# directly to get around it). Certificate challenges are answered before any of this runs.
+
+# Cloudflare's ranges, from https://www.cloudflare.com/ips/ (last checked 2026-11-29; they rarely
+# change). `import cloudflare_ips <directive...>` appends them to that directive.
+(cloudflare_ips) {
+	{args[:]} 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+}
+
+{
+	servers {
+		import cloudflare_ips trusted_proxies static
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+# Every site: Cloudflare only, plus security headers (the `?` ones only if the app sets none).
+(site) {
+	import cloudflare_ips @direct not remote_ip
+	abort @direct
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?X-Frame-Options "SAMEORIGIN"
+	}
+}
 
 (app) {
+	import site
 	encode zstd gzip
-	reverse_proxy {args[0]}
+	reverse_proxy {args[0]} {
+		header_up X-Forwarded-For {client_ip}
+	}
 }
 
 radioguessr.funiel.com {
@@ -20,15 +54,25 @@ reddit-scroller.funiel.com {
 
 # The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints.
 live.funiel.com {
+	import site
+	header {
+		# The page loads nothing but its own files and talks only to this host.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
 	@webrtc path /stream/whip /stream/whip/* /stream/whep /stream/whep/*
 	handle @webrtc {
 		reverse_proxy mediamtx:8889 {
+			header_up X-Forwarded-For {client_ip}
 			# The page asks for the password itself; don't let the browser pop up its own dialog.
 			header_down -WWW-Authenticate
 		}
 	}
 	handle {
 		encode zstd gzip
+		# Cloudflare would otherwise cache app.js for hours past a deploy.
+		header Cache-Control "no-cache"
 		root * /srv/live
 		file_server
 	}

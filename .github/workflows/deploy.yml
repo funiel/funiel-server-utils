@@ -6,6 +6,8 @@ on:
     paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"  # Mondays 04:00 UTC: pull newer public images even without a push
 
 jobs:
   validate:
