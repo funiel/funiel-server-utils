@@ -56,8 +56,29 @@ reddit-scroller.funiel.com {
 	import app reddit-scroller:3000
 }
 
+# One site per path, e.g. /christmas26/ (the app's links are relative, so it doesn't know its
+# path). Anything else redirects to the current one.
 elese.funiel.com {
-	import app elese-christmas:8080
+	import site
+	encode zstd gzip
+
+	# Named matchers only, so these stay in this order, after the Cloudflare check in `site`
+	# (Caddy sorts handles with bare path matchers ahead of the others).
+	@slashless path /christmas26
+	@christmas26 path /christmas26/*
+	handle @slashless {
+		# Without the slash the page's relative links would point at the root.
+		redir * /christmas26/ permanent
+	}
+	handle @christmas26 {
+		uri strip_prefix /christmas26
+		reverse_proxy elese-christmas:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		redir * /christmas26{uri}
+	}
 }
 
 # The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints.

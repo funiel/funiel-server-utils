@@ -12,7 +12,7 @@ Everything is one `docker compose` project, [`compose.yaml`](compose.yaml):
 | `caddy` | Reverse proxy and HTTPS for every site below, ports 80/443. Routes: [`caddy/Caddyfile`](caddy/Caddyfile) |
 | `radioguessr`, `tvguessr` | radioguessr.funiel.com / tvguessr.funiel.com. One image, `ghcr.io/funiel/radioguessr`, built from `funiel/radioguessr@tv-mode` |
 | `reddit-scroller` | reddit-scroller.funiel.com. `ghcr.io/funiel/reddit-scroller`, built from `funiel/reddit-scroller@new` |
-| `elese-christmas` | elese.funiel.com, a static site. `ghcr.io/funiel/elese-christmas-2026`, built from `funiel/elese-christmas-2026@main` |
+| `elese-christmas` | elese.funiel.com/christmas26 (the bare domain redirects there), a static site. `ghcr.io/funiel/elese-christmas-2026`, built from `funiel/elese-christmas-2026@main` |
 | `mc` | Minecraft (Paper), port 25565 tcp/udp |
 | `mediamtx` | live.funiel.com (OBS → WHIP → browser), WebRTC media on 50000 tcp/udp |
 
