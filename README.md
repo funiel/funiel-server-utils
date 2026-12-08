@@ -58,9 +58,10 @@ image has to be on the server still, or re-run that commit's workflow in the app
 
 **Adding an app:** a service in `compose.yaml`, a block in the `Caddyfile`, a DNS record, and a
 copy of an app repo's `deploy.yml` with the repo's `DEPLOY_SSH_KEY` secret and `DEPLOY_HOST` /
-`DEPLOY_KNOWN_HOSTS` variables set (see "CI access"). Push this repo with `[skip ci]` in the commit
-message first: a full deploy would fail on the app's image, which only the app's own workflow can
-pull the first time.
+`DEPLOY_KNOWN_HOSTS` variables set (see "CI access"). The first time, push this repo with
+`[skip ci]` in the commit message (a full deploy would fail on the app's image, which only the
+app's own workflow can pull), then run the app's workflow, then a full deploy (or just
+`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`) so Caddy picks up the site.
 
 ## Env vars and secrets
 
