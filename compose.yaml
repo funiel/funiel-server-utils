@@ -100,6 +100,18 @@ services:
     environment:
       NUXT_PUBLIC_PROVIDER: redgifs
 
+  # elese.funiel.com: a static site (Vite build served by unprivileged nginx on 8080).
+  elese-christmas:  # funiel/elese-christmas-2026, branch main
+    <<: *hardened
+    image: ghcr.io/funiel/elese-christmas-2026:latest
+    container_name: elese-christmas
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   mc:
     image: itzg/minecraft-server
     container_name: mc

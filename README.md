@@ -12,6 +12,7 @@ Everything is one `docker compose` project, [`compose.yaml`](compose.yaml):
 | `caddy` | Reverse proxy and HTTPS for every site below, ports 80/443. Routes: [`caddy/Caddyfile`](caddy/Caddyfile) |
 | `radioguessr`, `tvguessr` | radioguessr.funiel.com / tvguessr.funiel.com. One image, `ghcr.io/funiel/radioguessr`, built from `funiel/radioguessr@tv-mode` |
 | `reddit-scroller` | reddit-scroller.funiel.com. `ghcr.io/funiel/reddit-scroller`, built from `funiel/reddit-scroller@new` |
+| `elese-christmas` | elese.funiel.com, a static site. `ghcr.io/funiel/elese-christmas-2026`, built from `funiel/elese-christmas-2026@main` |
 | `mc` | Minecraft (Paper), port 25565 tcp/udp |
 | `mediamtx` | live.funiel.com (OBS → WHIP → browser), WebRTC media on 50000 tcp/udp |
 
@@ -46,9 +47,9 @@ Push. That's all of it:
   the scripts, checks the compose file and Caddyfile, then runs
   [`scripts/deploy.sh`](scripts/deploy.sh) on the server: `git pull`, decrypt secrets,
   `docker compose up -d`, reload Caddy.
-- **An app repo** (`radioguessr@tv-mode`, `reddit-scroller@new`): its `deploy.yml` builds the
-  image on an arm64 runner, pushes it to ghcr.io as `:latest` and `:<commit sha>`, then has
-  `deploy.sh` pull and restart just that app. Pull requests only build.
+- **An app repo** (`radioguessr@tv-mode`, `reddit-scroller@new`, `elese-christmas-2026@main`):
+  its `deploy.yml` builds the image on an arm64 runner, pushes it to ghcr.io as `:latest` and
+  `:<commit sha>`, then has `deploy.sh` pull and restart just that app. Pull requests only build.
 
 By hand, from the laptop: `ssh funiel@138.2.155.229 funiel-server-utils/scripts/deploy.sh`.
 
@@ -57,7 +58,9 @@ image has to be on the server still, or re-run that commit's workflow in the app
 
 **Adding an app:** a service in `compose.yaml`, a block in the `Caddyfile`, a DNS record, and a
 copy of an app repo's `deploy.yml` with the repo's `DEPLOY_SSH_KEY` secret and `DEPLOY_HOST` /
-`DEPLOY_KNOWN_HOSTS` variables set (see "CI access").
+`DEPLOY_KNOWN_HOSTS` variables set (see "CI access"). Push this repo with `[skip ci]` in the commit
+message first: a full deploy would fail on the app's image, which only the app's own workflow can
+pull the first time.
 
 ## Env vars and secrets
 
@@ -84,8 +87,9 @@ server's is in every backup, but with both gone the secrets are too. Adding a ke
 ## CI access
 
 - The server pulls this repo with a read-only deploy key (`~/.ssh/infra_deploy`).
-- The workflows reach the server with one SSH key, stored as the `DEPLOY_SSH_KEY` secret in the
-  three repos. In `~/.ssh/authorized_keys` it is limited to running `deploy.sh`:
+- The workflows reach the server with an SSH key stored as the `DEPLOY_SSH_KEY` secret: one key
+  shared by this repo, radioguessr and reddit-scroller, and its own one (`elese-christmas-deploy`)
+  for elese-christmas-2026. In `~/.ssh/authorized_keys` each is limited to running `deploy.sh`:
   ```
   command="/home/funiel/funiel-server-utils/scripts/deploy.sh",restrict ssh-ed25519 AAAA... github-actions-deploy
   ```
@@ -172,15 +176,16 @@ sops decrypt secrets/live.sops.env
 
 - **Containers** (`x-hardened` in `compose.yaml`): no Linux capabilities (Caddy keeps the one for
   ports 80/443), `no-new-privileges`, read-only filesystems, memory limits. The apps and MediaMTX
-  run as uid 1000, not root; the app volumes are owned by it. Minecraft is left as is: its image
-  starts as root and switches user itself, and autopause needs raw network access.
+  run as uid 1000 (elese-christmas as nginx's 101), not root; the app volumes are owned by it.
+  Minecraft is left as is: its image starts as root and switches user itself, and autopause needs
+  raw network access.
 - **Healthchecks** on the apps and Caddy. Deploys wait for them (`up --wait`), so a container
   that doesn't come up healthy fails the workflow.
 - **Images float** (`caddy:2`, `mediamtx:1`, Minecraft and the apps on `latest`), so fixes come
   with the next pull: every full deploy pulls the public images, and the Deploy workflow also runs
   every Monday 04:00 UTC for that. The apps' base image (`oven/bun:1`) updates when an app is
   rebuilt, i.e. on its next push.
-- **Cloudflare only:** all four sites are proxied by Cloudflare. Caddy drops connections from
+- **Cloudflare only:** all five sites are proxied by Cloudflare. Caddy drops connections from
   anywhere else, takes the visitor's IP from `CF-Connecting-IP` and passes it to the apps as
   `X-Forwarded-For`. Cloudflare's ranges are in the Caddyfile; they change rarely, but check
   https://www.cloudflare.com/ips/ now and then. Minecraft and WebRTC (port 50000) don't go through

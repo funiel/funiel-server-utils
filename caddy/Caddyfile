@@ -56,6 +56,10 @@ reddit-scroller.funiel.com {
 	import app reddit-scroller:3000
 }
 
+elese.funiel.com {
+	import app elese-christmas:8080
+}
+
 # The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints.
 live.funiel.com {
 	import site
