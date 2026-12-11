@@ -66,6 +66,12 @@ elese.funiel.com {
 	# (Caddy sorts handles with bare path matchers ahead of the others).
 	@slashless path /christmas26
 	@christmas26 path /christmas26/*
+	# Short link printed as a QR code on the J-card (HTTPS://ELESE.FUNIEL.COM/X26: uppercase
+	# keeps the code small, and path matching is case-insensitive). It's printed, so keep it.
+	@x26 path /x26 /x26/*
+	handle @x26 {
+		redir * /christmas26/ permanent
+	}
 	handle @slashless {
 		# Without the slash the page's relative links would point at the root.
 		redir * /christmas26/ permanent
