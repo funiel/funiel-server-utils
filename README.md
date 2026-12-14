@@ -142,36 +142,34 @@ around the copy (skipped if the server is auto-paused, since it's already saved 
 ## Live stream (live.funiel.com)
 
 Low-latency streaming: OBS publishes over WHIP to [MediaMTX](https://github.com/bluenviron/mediamtx),
-viewers watch at `https://live.funiel.com`. Config: [`live/mediamtx.yml`](live/mediamtx.yml)
-(everything but WebRTC is off; MediaMTX reloads it when it changes).
+viewers watch in the browser. Config: [`live/mediamtx.yml`](live/mediamtx.yml) (everything but
+WebRTC is off; MediaMTX reloads it when it changes).
 
-The page, [`live/web/index.html`](live/web/index.html) with its script in `app.js`, is a
-full-screen player with its own controls (play/pause, mute and volume, picture-in-picture,
-fullscreen; keys `k`/space, `m`, `f`, arrows), a "Tap for sound" button since autoplay must start
-muted, and screens for the password, offline, and a stream this browser can't decode. Caddy serves
-it and passes `/stream/whip` and `/stream/whep` through to MediaMTX. `?stats` shows a latency
-overlay, `?noaudio` plays video only.
+**Sessions.** Every stream goes to a session, named by the URL OBS streams to; there's nothing to
+set up on the server. OBS streams to `https://live.funiel.com/<session>/whip`, and viewers open
+`https://live.funiel.com/<session>` (or `https://live.funiel.com` and type the name in). Names
+are letters, numbers, `-` and `_`, up to 64, and case-sensitive. Anyone who knows a session's name
+can watch it, so the name is the password: use something unguessable like `movie-night-k7q2x` when
+it matters, and a new one to lock out a past audience. Streaming needs the obs password.
 
-**OBS must send H.264** (Settings → Output → Streaming → Video Encoder): MediaMTX relays the video
-as-is, and most browsers can't play H.265 or AV1 over WebRTC.
-
-**Two passwords**, both in `secrets/live.sops.env`:
-
-| User | Can | Variable |
-| --- | --- | --- |
-| `obs` | publish to `stream` | `MTX_AUTHINTERNALUSERS_0_PASS` |
-| `viewer` | watch `stream` | `MTX_AUTHINTERNALUSERS_1_PASS` |
-
-The page asks for the viewer password once and remembers it; share
-`https://live.funiel.com/#<password>` to skip the prompt (the fragment never reaches the server).
-To change a password, edit it with `sops secrets/live.sops.env` and push.
-
-OBS (30+): Settings → Stream → Service **WHIP**, Server `https://live.funiel.com/stream/whip`,
-Bearer Token `obs:<obs password>`. To see the password:
+OBS (30+): Settings → Stream → Service **WHIP**, Server `https://live.funiel.com/<session>/whip`,
+Bearer Token `obs:<obs password>`. Change the session part of the Server for each stream; the
+token stays. The password is `MTX_AUTHINTERNALUSERS_0_PASS` in `secrets/live.sops.env`:
 
 ```sh
 sops decrypt secrets/live.sops.env
 ```
+
+**OBS must send H.264** (Settings → Output → Streaming → Video Encoder): MediaMTX relays the video
+as-is, and most browsers can't play H.265 or AV1 over WebRTC.
+
+The page, [`live/web/index.html`](live/web/index.html) with its script in `app.js`, is a
+full-screen player with its own controls (play/pause, mute and volume, picture-in-picture,
+fullscreen; keys `k`/space, `m`, `f`, arrows), a "Tap for sound" button since autoplay must start
+muted, and screens for picking a session, nothing live yet (it starts playing by itself once the
+stream begins), and a stream this browser can't decode. Caddy serves it for `/<session>` and passes
+`/<session>/whip` and `/<session>/whep` through to MediaMTX. `?stats` shows a latency overlay,
+`?noaudio` plays video only.
 
 ## Hardening
 

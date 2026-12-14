@@ -87,7 +87,8 @@ elese.funiel.com {
 	}
 }
 
-# The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints.
+# The player page (live/web) plus MediaMTX's WHIP (OBS) and WHEP (the page) endpoints. Each stream
+# is a session named by OBS's server URL: OBS publishes to /<session>/whip, viewers open /<session>.
 live.funiel.com {
 	import site
 	header {
@@ -96,11 +97,11 @@ live.funiel.com {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
-	@webrtc path /stream/whip /stream/whip/* /stream/whep /stream/whep/*
+	@webrtc path_regexp ^/[A-Za-z0-9_-]+/(whip|whep)(/|$)
 	handle @webrtc {
 		reverse_proxy mediamtx:8889 {
 			header_up X-Forwarded-For {client_ip}
-			# The page asks for the password itself; don't let the browser pop up its own dialog.
+			# The page never logs in; don't let the browser pop up its own dialog.
 			header_down -WWW-Authenticate
 		}
 	}
@@ -108,6 +109,11 @@ live.funiel.com {
 		encode zstd gzip
 		# Cloudflare would otherwise cache app.js for hours past a deploy.
 		header Cache-Control "no-cache"
+		# /<session> is the player page; app.js reads the session from the path.
+		@session path_regexp ^/[A-Za-z0-9_-]+$
+		rewrite @session /index.html
+		@slash path_regexp slash ^/([A-Za-z0-9_-]+)/$
+		redir @slash /{re.slash.1}
 		root * /srv/live
 		file_server
 	}

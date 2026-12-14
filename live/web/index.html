@@ -1,11 +1,10 @@
 <!doctype html>
 <!--
-  live.funiel.com: a full-screen player for the MediaMTX path "stream" (see ../mediamtx.yml),
-  served by Caddy. The script is app.js; no other dependencies.
+  live.funiel.com: a full-screen player for MediaMTX (see ../mediamtx.yml), served by Caddy.
+  The script is app.js; no other dependencies.
 
-  Watching needs the viewer password (MediaMTX user "viewer"). It's read from the URL fragment
-  (live.funiel.com/#<password>, never sent to the server) or asked for once and remembered on
-  the device.
+  live.funiel.com/<session> plays that session: whatever OBS streams to /<session>/whip. Without
+  one in the URL, the page asks for it.
 
   URL options: ?stats shows a latency overlay, ?noaudio plays video only (no lip-sync delay).
 -->
@@ -136,6 +135,7 @@
     .panel .brand { display: block; margin-bottom: 28px; color: var(--muted); }
     .panel h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
     .panel p { margin: 0; color: var(--muted); }
+    .panel strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
     .panel .actions { margin-top: 28px; }
     .link {
       padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
@@ -206,10 +206,10 @@
   <section class="screen" id="login">
     <div class="panel">
       <span class="brand">funiel live</span>
-      <h1>Enter the password</h1>
-      <p>You only need to do this once on this device.</p>
+      <h1>Enter a session</h1>
+      <p>The streamer gives you its name, or a link straight to it.</p>
       <form id="loginForm">
-        <input id="password" type="password" placeholder="Password" autocomplete="current-password" aria-describedby="loginError">
+        <input id="session" placeholder="Session" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" aria-label="Session" aria-describedby="loginError">
         <button class="primary">Watch</button>
         <div id="loginError" role="alert"></div>
       </form>
@@ -221,8 +221,8 @@
       <span class="brand">funiel live</span>
       <span class="offline-dot">OFFLINE</span>
       <h1>Not live right now</h1>
-      <p>Keep this page open: the stream starts here on its own when it goes live.</p>
-      <div class="actions"><button class="link" data-action="change-password">Use a different password</button></div>
+      <p>Nothing is streaming to <strong data-session></strong> yet. Keep this page open: the stream starts here on its own when it goes live.</p>
+      <div class="actions"><button class="link" data-action="change-session">Watch a different session</button></div>
     </div>
   </section>
 
@@ -232,7 +232,7 @@
       <span class="offline-dot">CAN'T PLAY</span>
       <h1>This browser can't play the stream</h1>
       <p>It's live, but in a video format this browser doesn't support. It may work in another browser, or once the stream switches to H.264.</p>
-      <div class="actions"><button class="link" data-action="change-password">Use a different password</button></div>
+      <div class="actions"><button class="link" data-action="change-session">Watch a different session</button></div>
     </div>
   </section>
 

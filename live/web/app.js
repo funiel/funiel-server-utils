@@ -4,63 +4,75 @@ const $ = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
 const video = $('video')
 const stage = $('stage')
-const PASSWORD_KEY = 'live-password'
+const SESSION_KEY = 'live-session'  // the last session watched, to prefill the form
 const VOLUME_KEY = 'live-volume'
+// Same rule as Caddy's routes (caddy/Caddyfile); OBS's server URL picks the name.
+const SESSION_NAME = /^[A-Za-z0-9_-]{1,64}$/
 
 const store = {
   get: (k) => { try { return localStorage.getItem(k) } catch { return null } },
   set: (k, v) => { try { localStorage.setItem(k, v) } catch {} },
   del: (k) => { try { localStorage.removeItem(k) } catch {} },
 }
+store.del('live-password')  // left over from the single password-protected stream
 
-let password = null
+let session = null   // the session being watched, from the URL: live.funiel.com/<session>
 let pc = null
-let session = null  // the WHEP session's URL, deleted when we hang up
+let resource = null  // the WHEP session's URL, deleted when we hang up
 let retryTimer = null
 
 const setState = (state) => { document.body.dataset.state = state }
 const state = () => document.body.dataset.state
 
-// ---- password ----
-function start() {
-  const fromHash = decodeURIComponent(location.hash.slice(1))
-  if (fromHash) {
-    store.set(PASSWORD_KEY, fromHash)
-    history.replaceState(null, '', location.pathname + location.search)  // keep it out of the address bar
+// ---- session: the URL path says which one; without one, ask ----
+function route() {
+  stop()
+  let name = ''
+  try { name = decodeURIComponent(location.pathname.slice(1)) } catch {}
+  if (!SESSION_NAME.test(name)) {
+    session = null
+    document.title = 'funiel live'
+    return askForSession('')
   }
-  password = fromHash || store.get(PASSWORD_KEY)
-  if (password) connect()
-  else askForPassword(false)
+  session = name
+  store.set(SESSION_KEY, name)
+  document.title = `${name} · funiel live`
+  for (const el of document.querySelectorAll('[data-session]')) el.textContent = name
+  setState('connecting')
+  connect()
 }
 
-function askForPassword(wrong) {
-  stop()
-  store.del(PASSWORD_KEY)
+function go(path) {
+  history.pushState(null, '', path + location.search)  // keep ?stats / ?noaudio
+  route()
+}
+
+function askForSession(error) {
   setState('login')
-  $('password').value = ''
-  $('password').setAttribute('aria-invalid', wrong)
-  $('loginError').textContent = wrong ? 'That password didn’t work.' : ''
-  $('password').focus()
+  const input = $('session')
+  if (!input.value) input.value = store.get(SESSION_KEY) || ''
+  input.setAttribute('aria-invalid', !!error)
+  $('loginError').textContent = error
+  input.focus()
+  input.select()
 }
 
 $('loginForm').onsubmit = (e) => {
   e.preventDefault()
-  const value = $('password').value.trim()
+  const value = $('session').value.trim()
   if (!value) return
-  password = value
-  store.set(PASSWORD_KEY, value)
-  connect()
+  if (!SESSION_NAME.test(value)) return askForSession('Only letters, numbers, - and _.')
+  go(`/${value}`)
 }
 
-document.querySelectorAll('[data-action="change-password"]').forEach((b) => { b.onclick = () => askForPassword(false) })
-
-const auth = () => ({ Authorization: `Bearer viewer:${password}` })
+document.querySelectorAll('[data-action="change-session"]').forEach((b) => { b.onclick = () => go('/') })
+window.addEventListener('popstate', route)
 
 // ---- playback (WHEP) ----
 function stop() {
   clearTimeout(retryTimer)
   if (pc) { pc.close(); pc = null }
-  if (session) { fetch(session, { method: 'DELETE', headers: auth(), keepalive: true }).catch(() => {}); session = null }
+  if (resource) { fetch(resource, { method: 'DELETE', keepalive: true }).catch(() => {}); resource = null }
 }
 
 // Try again later, showing `screen` meanwhile. The next attempt keeps that screen up instead of
@@ -73,6 +85,7 @@ function retryLater(screen, ms) {
 
 async function connect() {
   stop()
+  if (!session) return
   if (!['offline', 'unsupported'].includes(state())) setState('connecting')
 
   pc = new RTCPeerConnection()
@@ -101,21 +114,20 @@ async function connect() {
 
   try {
     await pc.setLocalDescription(await pc.createOffer())
-    const res = await fetch('/stream/whep', {
+    const res = await fetch(`/${session}/whep`, {
       method: 'POST',
       body: pc.localDescription.sdp,
-      headers: { ...auth(), 'Content-Type': 'application/sdp' },
+      headers: { 'Content-Type': 'application/sdp' },
     })
     if (pc !== thisPc) return
-    if (res.status === 401 || res.status === 403) return askForPassword(true)
     if (!res.ok) {
       const body = await res.text().catch(() => '')
       // 400 "codecs not supported by client": live, but nothing this browser can decode.
       if (res.status === 400 && body.includes('codecs')) return retryLater('unsupported', 10000)
-      return retryLater('offline', 3000)  // 404: nobody is streaming
+      return retryLater('offline', 3000)  // 404: nothing is streaming to this session
     }
     const location_ = res.headers.get('Location')
-    if (location_) session = new URL(location_, location.href)
+    if (location_) resource = new URL(location_, location.href)
     await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
   } catch {
     if (pc === thisPc) retryLater('offline', 3000)
@@ -272,4 +284,4 @@ if (params.has('stats')) {
 
 window.addEventListener('pagehide', stop)
 syncControls()
-start()
+route()

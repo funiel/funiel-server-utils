@@ -147,7 +147,7 @@ services:
     ports:
       - "50000:50000/udp"  # WebRTC media, OBS in + viewers out
       - "50000:50000/tcp"  # the same over TCP, for networks that block UDP
-    env_file: .secrets/live.env  # the obs and viewer passwords
+    env_file: .secrets/live.env  # the obs password
     volumes:
       - ./live:/etc/mediamtx:ro  # the directory, so edits reach the running server
     working_dir: /etc/mediamtx
