@@ -69,10 +69,12 @@ document.querySelectorAll('[data-action="change-session"]').forEach((b) => { b.o
 window.addEventListener('popstate', route)
 
 // ---- playback (WHEP) ----
-function stop() {
+// Hang up, and tell MediaMTX so it drops the session now instead of after its own timeout.
+// keepalive only when the page is going away: Firefox doesn't send every keepalive DELETE.
+function stop(leaving = false) {
   clearTimeout(retryTimer)
   if (pc) { pc.close(); pc = null }
-  if (resource) { fetch(resource, { method: 'DELETE', keepalive: true }).catch(() => {}); resource = null }
+  if (resource) { fetch(resource, { method: 'DELETE', keepalive: leaving }).catch(() => {}); resource = null }
 }
 
 // Try again later, showing `screen` meanwhile. The next attempt keeps that screen up instead of
@@ -83,12 +85,26 @@ function retryLater(screen, ms) {
   retryTimer = setTimeout(connect, ms)
 }
 
+// Resolves once the browser has found its addresses, or after `ms` (STUN unreachable).
+function gathered(pc, ms) {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve()
+    const done = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); resolve() }
+    const check = () => { if (pc.iceGatheringState === 'complete') done() }
+    const timer = setTimeout(done, ms)
+    pc.addEventListener('icegatheringstatechange', check)
+  })
+}
+
 async function connect() {
   stop()
   if (!session) return
   if (!['offline', 'unsupported'].includes(state())) setState('connecting')
 
-  pc = new RTCPeerConnection()
+  // STUN gives the browser its public address. Without it, a browser that hides its local ones
+  // (hardened Firefox: media.peerconnection.ice.no_host) has nothing to connect with at all.
+  // Cloudflare's, since it already sees every visitor of this site.
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] })
   const thisPc = pc
   // ?noaudio: video only, so the browser has no audio to hold video back for (lip sync).
   if (!params.has('noaudio')) pc.addTransceiver('audio', { direction: 'recvonly' })
@@ -114,6 +130,8 @@ async function connect() {
 
   try {
     await pc.setLocalDescription(await pc.createOffer())
+    await gathered(pc, 1000)  // put that address in the offer (MediaMTX's answer is final)
+    if (pc !== thisPc) return
     const res = await fetch(`/${session}/whep`, {
       method: 'POST',
       body: pc.localDescription.sdp,
@@ -282,6 +300,6 @@ if (params.has('stats')) {
   }, 1000)
 }
 
-window.addEventListener('pagehide', stop)
+window.addEventListener('pagehide', () => stop(true))
 syncControls()
 route()
